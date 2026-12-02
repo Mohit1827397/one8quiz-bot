@@ -1,9 +1,16 @@
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, filters, ContextTypes
-import json, os
+import json, os, threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 TOKEN = os.getenv("BOT_TOKEN")
 FILE = "quizzes.json"
+
+def run_server():
+    port = int(os.environ.get("PORT", 10000))
+    server = HTTPServer(('0.0.0.0', port), BaseHTTPRequestHandler)
+    server.serve_forever()
+threading.Thread(target=run_server, daemon=True).start()
 
 def load():
     if os.path.exists(FILE):
@@ -14,12 +21,13 @@ def save_data(data):
     with open(FILE, "w", encoding="utf-8") as f: json.dump(data, f, ensure_ascii=False, indent=2)
 
 quizzes = load()
-temp = {} # chat_id -> {title, questions, current, time}
+temp = {}
+playing = {}
 
 async def newquiz(update: Update, context: ContextTypes.DEFAULT_TYPE):
     title = " ".join(context.args) if context.args else "Mera Quiz"
     temp[update.effective_chat.id] = {"title": title, "questions": [], "current": 0, "time": 15}
-    await update.message.reply_text(f"Title set ho gaya: *{title}*\n\nAb 100 question paste kar de.\nFormat:\nQ1. Question?\nA) Opt1\nB) Opt2\nC) Opt3\nD) Opt4", parse_mode="Markdown")
+    await update.message.reply_text(f"Title set: {title}\nAb 100 question paste kar de.")
 
 async def get_q(update: Update, context: ContextTypes.DEFAULT_TYPE):
     cid = update.effective_chat.id
@@ -42,7 +50,7 @@ async def ask_q(update, context):
     cid = update.effective_chat.id
     t = temp[cid]
     if t["current"] >= len(t["questions"]):
-        await context.bot.send_message(cid, f"Sab save ho gaya!\n\nTime set karo: /time 15\nFir save karne ke liye: /save")
+        await context.bot.send_message(cid, "Sab save ho gaya!\nTime: /time 15\nSave: /save")
         return
     q = t["questions"][t["current"]]
     text = f"Q{t['current']+1}. {q['q']}\n\n" + "\n".join(q['opts'])
@@ -57,7 +65,7 @@ async def ans_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     idx = int(q.data.split("_")[1])
     t = temp[cid]
     t["questions"][t["current"]]["answer"] = idx
-    await q.edit_message_text(f"Saved ✅ {t['questions'][t['current']]['opts'][idx]}")
+    await q.edit_message_text(f"Saved: {t['questions'][t['current']]['opts'][idx]}")
     t["current"] += 1
     await ask_q(update, context)
 
@@ -65,7 +73,7 @@ async def set_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
     cid = update.effective_chat.id
     if cid in temp:
         temp[cid]["time"] = int(context.args[0])
-        await update.message.reply_text(f"Time set: {temp[cid]['time']} sec ✅\nAb /save likh de.")
+        await update.message.reply_text(f"Time set: {temp[cid]['time']} sec\nAb /save likh de.")
 
 async def save_quiz(update: Update, context: ContextTypes.DEFAULT_TYPE):
     cid = update.effective_chat.id
@@ -73,40 +81,53 @@ async def save_quiz(update: Update, context: ContextTypes.DEFAULT_TYPE):
     qid = str(len(quizzes)+1)
     quizzes[qid] = {"title": t["title"], "questions": t["questions"], "time": t["time"]}
     save_data(quizzes)
-    await update.message.reply_text(f"HO GAYA BHAI! ✅\n\nQuiz Save ho gaya!\nTitle: {t['title']}\nID: {qid}\nQuestions: {len(t['questions'])}\nTime: {t['time']} sec\n\nChannel pe daalne ke liye: /publish {qid}\nGroup me chalane ke liye group me jaake: /play {qid}\nList dekhne ke liye: /myquizzes")
+    await update.message.reply_text(f"HO GAYA! Title: {t['title']} ID: {qid} Questions: {len(t['questions'])} Time: {t['time']} sec\nChannel pe: /publish {qid}\nGroup me: /play {qid}\nRokne ke liye: /stop")
     del temp[cid]
 
 async def myquizzes(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not quizzes:
         await update.message.reply_text("Abhi koi quiz save nahi hai.")
         return
-    txt = "Tere Saved Quiz:\n\n"
-    for k,v in quizzes.items():
-        txt += f"ID {k} - {v['title']} - {len(v['questions'])} Q - {v['time']} sec\n"
+    txt = "Tere Saved Quiz:\n"
+    for qid in quizzes:
+        v = quizzes[qid]
+        txt = txt + "ID " + qid + " - " + v["title"] + "\n"
     await update.message.reply_text(txt)
 
 async def publish(update: Update, context: ContextTypes.DEFAULT_TYPE):
     qid = context.args[0] if context.args else "1"
     if qid not in quizzes:
-        await update.message.reply_text("Ye ID nahi mila. /myquizzes likh ke dekh.")
+        await update.message.reply_text("Ye ID nahi mila.")
         return
     v = quizzes[qid]
-    text = f"🎯 Quiz '{v['title']}'\n\n✏️ {len(v['questions'])} questions • ⏱️ {v['time']} sec\n\nNeeche se Start karo!"
+    text = f"Quiz '{v['title']}'\n\n{len(v['questions'])} questions - {v['time']} sec"
     btns = [
-        [InlineKeyboardButton("▶️ Start this quiz", callback_data=f"start_{qid}")],
-        [InlineKeyboardButton("👥 Start quiz in group", callback_data=f"group_{qid}")],
-        [InlineKeyboardButton("↗️ Share quiz", callback_data=f"share_{qid}")]
+        [InlineKeyboardButton("Start this quiz", callback_data=f"start_{qid}")],
+        [InlineKeyboardButton("Start quiz in group", callback_data=f"group_{qid}")],
+        [InlineKeyboardButton("Share quiz", callback_data=f"share_{qid}")]
     ]
     await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(btns))
 
 async def play(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    cid = update.effective_chat.id
     qid = context.args[0] if context.args else "1"
-    if qid not in quizzes: return
+    if qid not in quizzes:
+        await update.message.reply_text("Ye ID nahi mila. /myquizzes likh ke dekh.")
+        return
     v = quizzes[qid]
-    await update.message.reply_text(f"Quiz Start! {v['title']} - {len(v['questions'])} Q")
+    playing[cid] = True
+    await update.message.reply_text(f"Quiz Start! {v['title']} - {len(v['questions'])} Q\nRokne ke liye /stop likh de.")
     for i,q in enumerate(v["questions"]):
+        if not playing.get(cid, False):
+            await update.message.reply_text("Quiz rok diya gaya!")
+            break
         if q["answer"] is None: continue
-        await context.bot.send_poll(chat_id=update.effective_chat.id, question=f"Q{i+1}. {q['q']}", options=q["opts"], type="quiz", correct_option_id=q["answer"], open_period=v["time"], is_anonymous=False)
+        await context.bot.send_poll(chat_id=cid, question=f"Q{i+1}. {q['q']}", options=q["opts"], type="quiz", correct_option_id=q["answer"], open_period=v["time"], is_anonymous=False)
+
+async def stop(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    cid = update.effective_chat.id
+    playing[cid] = False
+    await update.message.reply_text("Quiz rok diya! Fir se chalane ke liye /play 1 likh de.")
 
 async def btn_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
@@ -117,18 +138,16 @@ async def btn_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if data.startswith("start_"):
         qid = data.split("_")[1]
-        # is chat me hi chala do
-        update.message = q.message
-        context.args = [qid]
-        # fake update ke liye direct play logic
         v = quizzes[qid]
+        playing[q.message.chat.id] = True
         await context.bot.send_message(q.message.chat.id, f"Quiz Start! {v['title']}")
         for i,qq in enumerate(v["questions"]):
+            if not playing.get(q.message.chat.id, False): break
             await context.bot.send_poll(chat_id=q.message.chat.id, question=f"Q{i+1}. {qq['q']}", options=qq["opts"], type="quiz", correct_option_id=qq["answer"], open_period=v["time"], is_anonymous=False)
     elif data.startswith("group_"):
-        await q.edit_message_text("Group me chalane ke liye:\n1. Bot ko Group me Add karke Admin banao\n2. Group me likho: /play " + data.split("_")[1])
+        await q.edit_message_text("Group me chalane ke liye: Bot ko Group me Add karke Admin banao, fir Group me likho: /play " + data.split("_")[1])
     elif data.startswith("share_"):
-        await q.edit_message_text("Is message ko Forward karke Share kar de! Ya ID bhej de: /play " + data.split("_")[1])
+        await q.edit_message_text("Forward karke Share kar de! ID: /play " + data.split("_")[1])
 
 app = Application.builder().token(TOKEN).build()
 app.add_handler(CommandHandler("newquiz", newquiz))
@@ -137,6 +156,7 @@ app.add_handler(CommandHandler("save", save_quiz))
 app.add_handler(CommandHandler("myquizzes", myquizzes))
 app.add_handler(CommandHandler("publish", publish))
 app.add_handler(CommandHandler("play", play))
+app.add_handler(CommandHandler("stop", stop))
 app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, get_q))
 app.add_handler(CallbackQueryHandler(btn_cb))
 print("Bot chal raha hai...")
