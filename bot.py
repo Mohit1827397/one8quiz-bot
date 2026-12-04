@@ -3,7 +3,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, filters, ContextTypes
 
-TOKEN = os.getenv("9210721468:AAG6QA6OIMVtNmMnUpNUUwL5Uri7s32dzqs")
+TOKEN = os.getenv("BOT_TOKEN")
 FILE = "quizzes.json"
 
 def run_server():
