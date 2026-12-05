@@ -1,3 +1,133 @@
+import os, json, re, asyncio, threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from telegram import Update
+from telegram.ext import Application, CommandHandler, MessageHandler, ContextTypes, filters
+
+TOKEN = os.getenv("BOT_TOKEN")
+FILE = "quizzes.json"
+
+def load_q():
+    try:
+        with open(FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except:
+        return {}
+
+def save_q(data):
+    with open(FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+quizzes = load_q()
+drafts = {}
+playing = {}
+
+def parse_questions(text):
+    questions = []
+    parts = re.split(r'(?m)^\s*(?:Q\s*)?\d+\s*[\.\)]\s*', text.strip())
+    for block in parts:
+        block = block.strip()
+        if not block:
+            continue
+        lines = [l.strip() for l in block.splitlines() if l.strip()]
+        if len(lines) < 5:
+            continue
+        q_text = lines[0]
+        rest = lines[1:]
+        opts = {}
+        answer = None
+        has_label = any(re.match(r'^\(?([A-D])\)?\s*[\.\)\:\-]\s*.+', l) for l in rest)
+        if has_label:
+            for line in rest:
+                m_ans = re.match(r'^(Answer|Ans|Uttar)\s*[:\-]?\s*\(?([A-D])\)?', line, re.I)
+                if m_ans:
+                    answer = m_ans.group(2).upper()
+                    continue
+                m_opt = re.match(r'^\(?([A-D])\)?\s*[\.\)\:\-]\s*(.+)', line)
+                if m_opt:
+                    opts[m_opt.group(1).upper()] = m_opt.group(2).strip()
+                    continue
+        else:
+            if len(rest) >= 4:
+                for i in range(4):
+                    opts[chr(65+i)] = rest[i]
+                for al in rest[4:]:
+                    m1 = re.match(r'^\(?([A-D])\)?$', al)
+                    if m1:
+                        answer = m1.group(1).upper()
+                        break
+                    m2 = re.match(r'^(Answer|Ans|Uttar)\s*[:\-]?\s*\(?([A-D])\)?', al, re.I)
+                    if m2:
+                        answer = m2.group(2).upper()
+                        break
+                    clean = al.replace("Answer","").replace(":","").strip()
+                    for k, v in opts.items():
+                        if clean.lower() == v.lower():
+                            answer = k
+                            break
+                    if answer:
+                        break
+        if q_text and len(opts) == 4:
+            if not answer:
+                answer = "A"
+            questions.append({"q": q_text, "options": opts, "answer": answer})
+    return questions
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("Namaste! /newquiz <title> se shuru karo")
+
+async def newquiz(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    title = " ".join(context.args) if context.args else "Mera Quiz"
+    drafts[uid] = {"title": title, "questions": [], "time": 25}
+    await update.message.reply_text(f"Title set: {title}\nAb aise bhejo:\nQ1. Question?\nOption1\nOption2\nOption3\nOption4")
+
+async def set_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    if uid not in drafts:
+        await update.message.reply_text("Pehle /newquiz karo!")
+        return
+    try:
+        t = int(context.args[0])
+        drafts[uid]["time"] = t
+        await update.message.reply_text(f"Time set: {t} sec")
+    except:
+        await update.message.reply_text("Aise likho: /time 25")
+
+async def save_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    if uid not in drafts:
+        await update.message.reply_text("Pehle /newquiz karo!")
+        return
+    d = drafts[uid]
+    if not d["questions"]:
+        await update.message.reply_text("Koi question nahi hai!")
+        return
+    nid = 1
+    while str(nid) in quizzes:
+        nid += 1
+    quizzes[str(nid)] = d
+    save_q(quizzes)
+    del drafts[uid]
+    await update.message.reply_text(f"Save ho gaya! ID: {nid}\nTitle: {d['title']}\nQuestions: {len(d['questions'])}")
+
+async def myquizzes(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not quizzes:
+        await update.message.reply_text("Abhi koi quiz save nahi hai.")
+        return
+    txt = "Tere Quizzes:\n"
+    for k, v in quizzes.items():
+        txt += f"ID {k} - {v['title']} - {len(v['questions'])} Q\n"
+    await update.message.reply_text(txt)
+
+async def stop_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    playing[update.effective_chat.id] = False
+    await update.message.reply_text("Quiz rok diya!")
+
+async def clear_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    quizzes.clear()
+    save_q(quizzes)
+    await update.message.reply_text("Sab clear ho gaya!")
+
 async def edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         qid = context.args[0]
@@ -6,11 +136,11 @@ async def edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if qid in quizzes and 1 <= qnum <= len(quizzes[qid]["questions"]):
             quizzes[qid]["questions"][qnum-1]["answer"] = ans
             save_q(quizzes)
-            await update.message.reply_text(f"Q{qnum} ka answer badal diya - ab {ans} hai! Tu hi choose kiya!")
+            await update.message.reply_text(f"Q{qnum} ka answer badal diya - ab {ans} hai! TU ne choose kiya!")
         else:
             await update.message.reply_text("ID ya Q number galat hai!")
     except:
-        await update.message.reply_text("Aise likho: /edit 1 21 B - matlab ID 1, Q21, Answer B")
+        await update.message.reply_text("Aise likho: /edit 1 21 B")
 
 async def play_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
@@ -19,7 +149,7 @@ async def play_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     qid = context.args[0]
     if qid not in quizzes:
-        await update.message.reply_text("Ye ID nahi mila. /myquizzes se dekho!")
+        await update.message.reply_text("Ye ID nahi mila!")
         return
     if playing.get(chat_id):
         await update.message.reply_text("Pehle se chal raha hai! /stop likho!")
@@ -54,11 +184,11 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     got = parse_questions(txt)
     if not got:
-        await update.message.reply_text("Samajh nahi aaya! Aise bhejo:\nQ1. Question?\nA) ...\nB) ...\nC) ...\nD) ...\nAnswer: B - ye Answer TU likhega!")
+        await update.message.reply_text("Samajh nahi aaya! Aise bhejo:\nQ1. Question?\nOption1\nOption2\nOption3\nOption4")
         return
     drafts[uid]["questions"].extend(got)
     total = len(drafts[uid]["questions"])
-    await update.message.reply_text(f"{len(got)} question add hue! Total: {total}\nJisme Answer nahi likha tha, usko abhi A mana hai, baad me /edit 1 21 B se TU badal sakta hai!")
+    await update.message.reply_text(f"{len(got)} question add hue! Total: {total}")
 
 def keep_alive():
     port = int(os.getenv("PORT", "10000"))
