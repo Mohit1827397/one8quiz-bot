@@ -1,7 +1,7 @@
 import os, json, re, asyncio, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from telegram import Update
-from telegram.ext import Application, CommandHandler, MessageHandler, ContextTypes, filters
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
 
 TOKEN = os.getenv("BOT_TOKEN")
 FILE = "quizzes.json"
@@ -20,6 +20,7 @@ def save_q(data):
 quizzes = load_q()
 drafts = {}
 playing = {}
+ans_state = {}
 
 def parse_questions(text):
     questions = []
@@ -51,20 +52,9 @@ def parse_questions(text):
                 for i in range(4):
                     opts[chr(65+i)] = rest[i]
                 for al in rest[4:]:
-                    m1 = re.match(r'^\(?([A-D])\)?$', al)
-                    if m1:
-                        answer = m1.group(1).upper()
-                        break
                     m2 = re.match(r'^(Answer|Ans|Uttar)\s*[:\-]?\s*\(?([A-D])\)?', al, re.I)
                     if m2:
                         answer = m2.group(2).upper()
-                        break
-                    clean = al.replace("Answer","").replace(":","").strip()
-                    for k, v in opts.items():
-                        if clean.lower() == v.lower():
-                            answer = k
-                            break
-                    if answer:
                         break
         if q_text and len(opts) == 4:
             if not answer:
@@ -73,7 +63,7 @@ def parse_questions(text):
     return questions
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("Namaste! /newquiz <title> se shuru karo")
+    await update.message.reply_text("Namaste! /newquiz se shuru karo")
 
 async def newquiz(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
@@ -108,7 +98,7 @@ async def save_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     quizzes[str(nid)] = d
     save_q(quizzes)
     del drafts[uid]
-    await update.message.reply_text(f"Save ho gaya! ID: {nid}\nTitle: {d['title']}\nQuestions: {len(d['questions'])}")
+    await update.message.reply_text(f"Save ho gaya! ID: {nid}\nTitle: {d['title']}\nQuestions: {len(d['questions'])}\nAb Answer select karne ke liye likho:\n/setans {nid}")
 
 async def myquizzes(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not quizzes:
@@ -136,11 +126,53 @@ async def edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if qid in quizzes and 1 <= qnum <= len(quizzes[qid]["questions"]):
             quizzes[qid]["questions"][qnum-1]["answer"] = ans
             save_q(quizzes)
-            await update.message.reply_text(f"Q{qnum} ka answer badal diya - ab {ans} hai! TU ne choose kiya!")
+            await update.message.reply_text(f"Q{qnum} ka answer badal diya - ab {ans} hai!")
         else:
             await update.message.reply_text("ID ya Q number galat hai!")
     except:
         await update.message.reply_text("Aise likho: /edit 1 21 B")
+
+async def send_ans_q(chat_id, qid, idx, context):
+    q = quizzes[qid]["questions"][idx]
+    total = len(quizzes[qid]["questions"])
+    text = f"Q{idx+1}. {q['q']}\n\nA) {q['options']['A']}\nB) {q['options']['B']}\nC) {q['options']['C']}\nD) {q['options']['D']}\n\n({idx+1}/{total}) - Sahi wale pe click kar!"
+    kb = [
+        [InlineKeyboardButton(q['options']['A'], callback_data=f"ans|{qid}|{idx}|A")],
+        [InlineKeyboardButton(q['options']['B'], callback_data=f"ans|{qid}|{idx}|B")],
+        [InlineKeyboardButton(q['options']['C'], callback_data=f"ans|{qid}|{idx}|C")],
+        [InlineKeyboardButton(q['options']['D'], callback_data=f"ans|{qid}|{idx}|D")],
+    ]
+    await context.bot.send_message(chat_id, text, reply_markup=InlineKeyboardMarkup(kb))
+
+async def setans_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.message.reply_text("Aise likho: /setans 1")
+        return
+    qid = context.args[0]
+    if qid not in quizzes:
+        await update.message.reply_text("Ye ID nahi mila!")
+        return
+    uid = update.effective_user.id
+    ans_state[uid] = {"qid": qid, "idx": 0}
+    await update.message.reply_text(f"Chal Answer select karte hai! {len(quizzes[qid]['questions'])} Question hai, har ek pe button aayega, TU sahi wale pe click kar!")
+    await send_ans_q(update.effective_chat.id, qid, 0, context)
+
+async def ans_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    try:
+        _, qid, idx, choice = query.data.split("|")
+        idx = int(idx)
+        quizzes[qid]["questions"][idx]["answer"] = choice
+        save_q(quizzes)
+        await query.edit_message_text(f"Q{idx+1} ka Answer save ho gaya - {choice} ! TU ne choose kiya!")
+        nxt = idx + 1
+        if nxt < len(quizzes[qid]["questions"]):
+            await send_ans_q(query.message.chat_id, qid, nxt, context)
+        else:
+            await context.bot.send_message(query.message.chat_id, "Ho gaya! Sab Question ka Answer set ho gaya! Ab /play 1 karke quiz chala sakta hai!")
+    except Exception as e:
+        print(e)
 
 async def play_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
@@ -211,5 +243,7 @@ app.add_handler(CommandHandler("play", play_cmd))
 app.add_handler(CommandHandler("stop", stop_cmd))
 app.add_handler(CommandHandler("clear", clear_cmd))
 app.add_handler(CommandHandler("edit", edit_cmd))
+app.add_handler(CommandHandler("setans", setans_cmd))
+app.add_handler(CallbackQueryHandler(ans_callback, pattern="^ans\\|"))
 app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
 app.run_polling()
