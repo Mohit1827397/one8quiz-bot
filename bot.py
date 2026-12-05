@@ -186,7 +186,7 @@ def keep_alive():
         def log_message(self, *a): pass
     HTTPServer(("0.0.0.0", port), H).serve_forever()
 
-if _name_ == "_main_":
+if __name__ == "__main__":
     threading.Thread(target=keep_alive, daemon=True).start()
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
