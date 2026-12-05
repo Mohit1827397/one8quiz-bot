@@ -40,4 +40,8 @@ app.add_handler(CommandHandler("clear", clear_cmd))
 app.add_handler(CommandHandler("myquizzes", myquizzes))
 app.add_handler(CallbackQueryHandler(callback_handler))
 app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
-app.run_polling()
+async def on_error(update, context):
+    print(f"Error: {context.error}")
+
+app.add_error_handler(on_error)
+app.run_polling(drop_pending_updates=True)
