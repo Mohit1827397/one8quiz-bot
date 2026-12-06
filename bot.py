@@ -1,7 +1,7 @@
 import os, json, re, asyncio, threading, random
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
+from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters, PollAnswerHandler
 TOKEN = os.getenv("BOT_TOKEN")
 FILE = "quizzes.json"
 def load_q():
@@ -16,6 +16,8 @@ def save_q(data):
 quizzes = load_q()
 drafts = {}
 playing = {}
+scores = {}
+poll_map = {}
 def parse_questions(text):
     questions = []
     parts = re.split(r'(?m)^\s*(?:Q\s*)?\d+\s*[\.\)]\s*', text.strip())
@@ -55,23 +57,23 @@ async def send_ans_q(chat_id, uid, context):
     kb = [[InlineKeyboardButton(q['options']['A'], callback_data=f"pick|{idx}|A")],[InlineKeyboardButton(q['options']['B'], callback_data=f"pick|{idx}|B")],[InlineKeyboardButton(q['options']['C'], callback_data=f"pick|{idx}|C")],[InlineKeyboardButton(q['options']['D'], callback_data=f"pick|{idx}|D")]]
     await context.bot.send_message(chat_id, text, reply_markup=InlineKeyboardMarkup(kb))
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("Namaste! /newquiz se shuru karo")
+    await update.message.reply_text("Namaste! /newquiz se shuru karo\n/newquiz science physics\nFir Questions paste karo - turant Option aayenge, click karo!")
 async def newquiz(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     title = " ".join(context.args) if context.args else "Mera Quiz"
     drafts[uid] = {"title": title, "questions": [], "time": 25, "shuffle": "no", "stage": "collect", "ans_idx": 0}
-    await update.message.reply_text(f"Title set: {title}\nAb Questions bhejo:\nQ1. Question?\nOption1\nOption2\nOption3\nOption4\n\nJaise hi bhejoge, har Q ke Option button me aa jayenge!")
+    await update.message.reply_text(f"Title set: {title}\nAb aise bhejo:\nQ1. Question?\nOption1\nOption2\nOption3\nOption4\n\nJaise hi bhejoge, har Q ke Option button me aa jayenge, tu click karke Answer batayega!")
 async def done_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     if uid not in drafts or not drafts[uid]["questions"]:
         await update.message.reply_text("Pehle /newquiz karke Questions paste karo!")
         return
     if drafts[uid].get("stage") == "answering":
-        await update.message.reply_text("Pehle sab Q ke Answer click karo, fir /done likhna!")
+        await update.message.reply_text("Pehle sab Q ke Answer click karke complete karo, fir /done likhna!")
         return
     for qq in drafts[uid]["questions"]:
         if not qq.get("answer"):
-            await update.message.reply_text("Kuch Q ka Answer baki hai, pehle click karo!")
+            await update.message.reply_text("Kuch Q ka Answer abhi baki hai, pehle click karo!")
             return
     drafts[uid]["stage"] = "time"
     kb = [[InlineKeyboardButton("10 sec", callback_data="time|10"), InlineKeyboardButton("15 sec", callback_data="time|15")],[InlineKeyboardButton("20 sec", callback_data="time|20"), InlineKeyboardButton("25 sec", callback_data="time|25")],[InlineKeyboardButton("30 sec", callback_data="time|30")]]
@@ -178,24 +180,60 @@ async def do_play(chat_id, qid, context):
         await context.bot.send_message(chat_id, "Pehle se chal raha hai! /stop likho!")
         return
     q = quizzes[qid]
-    await context.bot.send_message(chat_id, f"Quiz shuru: {q['title']} - {len(q['questions'])} Q - Har Q {q['time']} sec")
+    await context.bot.send_message(chat_id, f"Get ready for the quiz '{q['title']}'\n\n{len(q['questions'])} question\n{q['time']} seconds per question\nVotes are visible to the quiz owner\n\nPress /stop to stop it.")
+    await asyncio.sleep(2)
     playing[chat_id] = True
+    scores[chat_id] = {}
     async def run():
-        for item in q["questions"]:
+        for idx, item in enumerate(q["questions"]):
             if not playing.get(chat_id):
                 break
             try:
                 opts = [item["options"][k] for k in ["A","B","C","D"]]
                 correct = ord(item["answer"]) - 65
-                await context.bot.send_poll(chat_id, item["q"], opts, type="quiz", correct_option_id=correct, is_anonymous=False)
-            except:
+                msg = await context.bot.send_poll(chat_id, f"[{idx+1}/{len(q['questions'])}] {item['q']}", opts, type="quiz", correct_option_id=correct, is_anonymous=False, open_period=int(q["time"]))
+                poll_map[msg.poll.id] = {"chat": chat_id, "correct": correct, "qid": qid}
+            except Exception as e:
+                print(e)
                 continue
             for _ in range(int(q["time"])):
                 if not playing.get(chat_id):
                     break
                 await asyncio.sleep(1)
         playing[chat_id] = False
+        sc = scores.get(chat_id, {})
+        if sc:
+            sorted_users = sorted(sc.values(), key=lambda x: (-x["correct"], x["time"]))
+            txt = f"The quiz '{q['title']}' has finished!\n\n{len(q['questions'])} questions answered\n\n"
+            medals = ["1st", "2nd", "3rd"]
+            for i, u in enumerate(sorted_users[:10]):
+                m = medals[i] if i < 3 else f"{i+1}th"
+                mins = int(u['time'] // 60)
+                secs = int(u['time'] % 60)
+                txt += f"{m} #{u['name']} - {u['correct']} ({mins} min {secs} sec)\n"
+            txt += "\nCongratulations to the winners!"
+            await context.bot.send_message(chat_id, txt)
+        else:
+            await context.bot.send_message(chat_id, f"The quiz '{q['title']}' has finished!\n\nNobody answered")
     asyncio.create_task(run())
+async def on_poll_answer(update, context):
+    ans = update.poll_answer
+    pid = ans.poll_id
+    if pid not in poll_map:
+        return
+    info = poll_map[pid]
+    chat_id = info["chat"]
+    if chat_id not in scores:
+        scores[chat_id] = {}
+    uid = ans.user.id
+    name = ans.user.first_name or "Player"
+    if ans.user.username:
+        name = ans.user.username
+    if uid not in scores[chat_id]:
+        scores[chat_id][uid] = {"name": name, "correct": 0, "time": 0}
+    if ans.option_ids and ans.option_ids[0] == info["correct"]:
+        scores[chat_id][uid]["correct"] += 1
+    scores[chat_id][uid]["time"] += 5
 async def play_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
         await update.message.reply_text("Aise likho: /play 1")
@@ -258,5 +296,6 @@ app.add_handler(CommandHandler("stop", stop_cmd))
 app.add_handler(CommandHandler("clear", clear_cmd))
 app.add_handler(CommandHandler("myquizzes", myquizzes))
 app.add_handler(CallbackQueryHandler(callback_handler))
+app.add_handler(PollAnswerHandler(on_poll_answer))
 app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
 app.run_polling(drop_pending_updates=True)
