@@ -1,4 +1,4 @@
-os, json, time, threading, random, re, asyncio
+import os, json, time, threading, random, re, asyncio
 from flask import Flask
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, CallbackQueryHandler, PollAnswerHandler, ContextTypes, filters
