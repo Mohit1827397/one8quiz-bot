@@ -6,7 +6,7 @@ from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, Cal
 TOKEN = os.environ.get("BOT_TOKEN")
 QUIZ_FILE = "quizzes.json"
 
-app_flask = Flask(_name_)
+app_flask = Flask("bot")
 @app_flask.route('/')
 def home():
     return "Bot is Live!", 200
@@ -262,5 +262,6 @@ def main():
     print("Bot Started...")
     app.run_polling()
 
-if _name=="main_":
-    main()
+
+main()
+
