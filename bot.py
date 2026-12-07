@@ -1,4 +1,4 @@
-import os, json, time, threading, random, re
+import os, json, time, threading, random, re, asyncio
 from flask import Flask
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, CallbackQueryHandler, PollAnswerHandler, ContextTypes, filters
@@ -34,11 +34,9 @@ def format_time(sec):
     return f"{int(sec//60)} min {int(sec%60)} sec"
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    # Card se aaya hai - /start play_<id> ya /startgroup play_<id>
     args = context.args
     if args and args[0].startswith("play_"):
         qid = args[0].replace("play_", "")
-        # /play wala kaam yahi kar do
         context.args = [qid]
         await play(update, context)
         return
@@ -217,7 +215,6 @@ async def stop(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await send_final_results(chat_id, context, quiz)
 
 async def publish(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    # /publish 1 likhna - jo quiz channel pe dalna hai
     args = context.args
     if not args:
         await update.message.reply_text("Likho: /publish 1\n\n1 matlab pehla quiz, 2 matlab dusra quiz. /myquizzes me number dekho!")
@@ -233,13 +230,10 @@ async def publish(update: Update, context: ContextTypes.DEFAULT_TYPE):
     title = q['title']
     total = len(q['questions'])
     secs = q.get('time', 25)
-
-    # NCERT jaisa Card
     text = f"🎲 Quiz '★✦ TOPIC : {title} ✦★'\n"
     text += f"Quiz by @One8QuizMasterBot\n"
     text += f"🖊️ {total} questions  •  ⏰ {secs} sec\n\n"
     text += f"Neeche wale button se khelo 👇"
-
     keyboard = [
         [InlineKeyboardButton("▶️ Start this quiz", url=f"https://t.me/One8QuizMasterBot?start=play_{qid}")],
         [InlineKeyboardButton("👥 Start quiz in group", url=f"https://t.me/One8QuizMasterBot?startgroup=play_{qid}")],
@@ -248,6 +242,7 @@ async def publish(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 def main():
+    asyncio.set_event_loop(asyncio.new_event_loop())
     app=ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("newquiz", newquiz))
@@ -262,6 +257,4 @@ def main():
     print("Bot Started...")
     app.run_polling()
 
-
 main()
-
