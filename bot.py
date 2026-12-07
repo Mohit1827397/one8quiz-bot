@@ -5,6 +5,7 @@ from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, Cal
 
 TOKEN = os.environ.get("BOT_TOKEN")
 QUIZ_FILE = "quizzes.json"
+CHANNEL_FILE = "channel.txt"
 
 app_flask = Flask("bot")
 @app_flask.route('/')
@@ -22,6 +23,12 @@ def load_quizzes():
     except: return {}
 def save_quizzes():
     with open(QUIZ_FILE,'w',encoding='utf-8') as f: json.dump(quizzes,f,ensure_ascii=False,indent=2)
+def get_channel():
+    if os.path.exists(CHANNEL_FILE):
+        with open(CHANNEL_FILE,'r',encoding='utf-8') as f: return f.read().strip()
+    return ""
+def set_channel(cid):
+    with open(CHANNEL_FILE,'w',encoding='utf-8') as f: f.write(cid)
 
 quizzes = load_quizzes()
 user_state = {}
@@ -33,6 +40,22 @@ def format_time(sec):
         return f"{sec:.1f} sec" if sec<10 else f"{int(sec)} sec"
     return f"{int(sec//60)} min {int(sec%60)} sec"
 
+def make_publish_text(q):
+    title = q['title']
+    total = len(q['questions'])
+    secs = q.get('time', 25)
+    text = f"ज्ञान योद्धा 📚 via @One8QuizMasterBot\n"
+    text += f"🎲 Quiz '❤️♻️🦋[{title}]🦋 ♻️❤️.....[USEFUL FOR All COMPETITIVE EXAMS♻️❤️]'\n"
+    text += f"✏️ {total} questions  •  ⏰ {secs} sec"
+    return text
+
+def make_publish_kb(qid, title):
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("Start this quiz", url=f"https://t.me/One8QuizMasterBot?start=play_{qid}")],
+        [InlineKeyboardButton("Start quiz in group", url=f"https://t.me/One8QuizMasterBot?startgroup=play_{qid}")],
+        [InlineKeyboardButton("Share quiz", switch_inline_query=f"{title}")]
+    ])
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     args = context.args
     if args and args[0].startswith("play_"):
@@ -40,12 +63,46 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.args = [qid]
         await play(update, context)
         return
-    await update.message.reply_text("Namaste! 🙏\n\n/newquiz - Naya quiz banao\n/myquizzes - Mere quizzes\n/play - Group me quiz khelo\n/publish - Channel ke liye Card banao\n/stop - Quiz roko + Final Result")
+    await update.message.reply_text("Namaste! 🙏\n\n/newquiz - Naya quiz banao\n/title - Quiz ka naam badlo\n/myquizzes - Mere quizzes\n/play - Group me quiz khelo\n/publish - Channel jaisa Card dekho\n/setchannel - Channel set karo\n/sendchannel - Bot se Channel pe bhejo\n/stop - Quiz roko + Final Result")
 
 async def newquiz(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid=update.effective_user.id
     user_state[uid]={'step':'waiting_questions','title':'My Quiz','questions':[]}
-    await update.message.reply_text("📝 Naya Quiz!\n\nFormat:\nQ1. Question?\nOption1\nOption2\nOption3\nOption4\n\nQ kitna bhi bada ho, chalega! 20-20 karke bhejo, fir /done likhna!")
+    await update.message.reply_text("📝 Naya Quiz!\n\nPehle naam badalna hai to:\n/title SCIENCE QUIZ likh do\n\nFir Format:\nQ1. Question?\nOption1\nOption2\nOption3\nOption4\n\n20-20 karke bhejo, fir /done likhna!")
+
+async def title_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid=update.effective_user.id
+    if uid not in user_state:
+        await update.message.reply_text("Pehle /newquiz likho, fir /title likhna!"); return
+    if not context.args:
+        await update.message.reply_text("Likho: /title SCIENCE QUIZ"); return
+    t=" ".join(context.args)
+    user_state[uid]['title']=t
+    await update.message.reply_text(f"✅ Quiz ka naam ho gaya: {t}\n\nAb Questions bhejo!")
+
+async def setchannel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.message.reply_text("Likho: /setchannel @TumharaChannelUsername\n\nPehle Bot ko Channel me Admin banao!"); return
+    cid=" ".join(context.args).strip()
+    set_channel(cid)
+    await update.message.reply_text(f"✅ Channel set ho gaya: {cid}\n\nAb /sendchannel 1 likh ke bhej sakte ho!")
+
+async def sendchannel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    cid=get_channel()
+    if not cid:
+        await update.message.reply_text("Pehle /setchannel @TumharaChannelUsername likho!"); return
+    if not context.args:
+        await update.message.reply_text("Likho: /sendchannel 1"); return
+    qid=context.args[0]
+    if qid not in quizzes:
+        try: qid=list(quizzes.keys())[int(qid)-1]
+        except: await update.message.reply_text("Galat ID! /myquizzes dekho."); return
+    q=quizzes[qid]
+    try:
+        await context.bot.send_message(chat_id=cid, text=make_publish_text(q), reply_markup=make_publish_kb(qid, q['title']))
+        await update.message.reply_text(f"✅ Bhej diya Channel pe! {cid} me ja ke check karo, Photo 2 jaisa hi dikhega!")
+    except Exception as e:
+        await update.message.reply_text(f"❌ Nahi bheja gaya! Bot ko Channel me Admin banaya hai? Error: {e}")
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid=update.effective_user.id
@@ -132,7 +189,7 @@ async def myquizzes(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not my: await update.message.reply_text("Koi quiz nahi hai! /newquiz likho."); return
     t="📚 Tumhare Quizzes:\n\n"
     for i,(qid,q) in enumerate(my): t+=f"{i+1}. {q['title']} - {len(q['questions'])} Q - ID: {qid}\n"
-    t+="\nGroup me: /play <ID>\nChannel Card ke liye: /publish <number>"
+    t+="\nGroup me: /play <ID>\nCard ke liye: /publish <number>\nChannel pe bhejne ke liye: /sendchannel <number>"
     await update.message.reply_text(t, parse_mode='Markdown')
 
 async def play(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -217,40 +274,27 @@ async def stop(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def publish(update: Update, context: ContextTypes.DEFAULT_TYPE):
     args = context.args
     if not args:
-        await update.message.reply_text("Likho: /publish 1\n\n1 matlab pehla quiz, 2 matlab dusra quiz. /myquizzes me number dekho!")
-        return
+        await update.message.reply_text("Likho: /publish 1"); return
     qid = args[0]
     if qid not in quizzes:
-        try:
-            qid = list(quizzes.keys())[int(qid)-1]
-        except:
-            await update.message.reply_text("Galat ID! /myquizzes likh ke dekho.")
-            return
+        try: qid = list(quizzes.keys())[int(qid)-1]
+        except: await update.message.reply_text("Galat ID! /myquizzes likh ke dekho."); return
     q = quizzes[qid]
-    title = q['title']
-    total = len(q['questions'])
-    secs = q.get('time', 25)
-    text = f"🎲 Quiz '★✦ TOPIC : {title} ✦★'\n"
-    text += f"Quiz by @One8QuizMasterBot\n"
-    text += f"🖊️ {total} questions  •  ⏰ {secs} sec\n\n"
-    text += f"Neeche wale button se khelo 👇"
-    keyboard = [
-        [InlineKeyboardButton("▶️ Start this quiz", url=f"https://t.me/One8QuizMasterBot?start=play_{qid}")],
-        [InlineKeyboardButton("👥 Start quiz in group", url=f"https://t.me/One8QuizMasterBot?startgroup=play_{qid}")],
-        [InlineKeyboardButton("📤 Share quiz", switch_inline_query=f"{title}")]
-    ]
-    await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    await update.message.reply_text(make_publish_text(q), reply_markup=make_publish_kb(qid, q['title']))
 
 def main():
     asyncio.set_event_loop(asyncio.new_event_loop())
     app=ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("newquiz", newquiz))
+    app.add_handler(CommandHandler("title", title_cmd))
     app.add_handler(CommandHandler("done", done))
     app.add_handler(CommandHandler("myquizzes", myquizzes))
     app.add_handler(CommandHandler("play", play))
     app.add_handler(CommandHandler("stop", stop))
     app.add_handler(CommandHandler("publish", publish))
+    app.add_handler(CommandHandler("setchannel", setchannel))
+    app.add_handler(CommandHandler("sendchannel", sendchannel))
     app.add_handler(CallbackQueryHandler(answer_callback))
     app.add_handler(PollAnswerHandler(poll_answer))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
