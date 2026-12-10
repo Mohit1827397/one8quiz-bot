@@ -52,11 +52,7 @@ def format_time(sec):
         return f"{int(sec)} sec"
     return f"{int(sec//60)} min {int(sec%60)} sec"
 
-def make_publish_text(q):
-    title = q['title']
-    total = len(q['questions'])
-    secs = q.get('time', 25)
-    text = f"ज्ञान योद्धा 📚 via @One8QuizMasterBot\n"
+ 
     text += f"🎲 Quiz '❤️♻️🦋[{title}]🦋 ♻️❤️.....[USEFUL FOR All COMPETITIVE EXAMS♻️❤️]'\n"
     text += f"✏️ {total} questions  •  ⏰ {secs} sec"
     return text
@@ -65,7 +61,7 @@ def make_publish_kb(qid, title):
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("Start this quiz", url=f"https://t.me/One8QuizMasterBot?start=play_{qid}")],
         [InlineKeyboardButton("Start quiz in group", url=f"https://t.me/One8QuizMasterBot?startgroup=play_{qid}")],
-        [InlineKeyboardButton("Share quiz", switch_inline_query=f"{title}")]
+       [InlineKeyboardButton("Share quiz", url=f"https://t.me/share/url?url=https%3A%2F%2Ft.me%2FOne8QuizMasterBot%3Fstart%3Dplay_{qid}")]
     ])
 
 async def safe_stop_poll(context, chat_id, msg_id):
