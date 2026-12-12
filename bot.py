@@ -53,8 +53,14 @@ def format_time(sec):
     return f"{int(sec//60)} min {int(sec%60)} sec"
 
  
-    text += f"🎲 Quiz '❤️♻️🦋[{title}]🦋 ♻️❤️.....[USEFUL FOR All COMPETITIVE EXAMS♻️❤️]'\n"
-    text += f"✏️ {total} questions  •  ⏰ {secs} sec"
+def make_publish_text(q):
+    title = q.get("title", "My Quiz")
+    total = len(q.get("questions", []))
+    secs = format_time(q.get("time", 25))
+    
+    text = f"📦 Quiz • ❤️📚 [{title}] 📚❤️\n"
+    text += f"📝 {total} questions • ⏳ {secs}\n"
+    text += "\n🎯 Useful for All Competitive Exams"
     return text
 
 def make_publish_kb(qid, title):
