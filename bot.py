@@ -359,7 +359,7 @@ async def setchannel(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     cid = " ".join(context.args).strip()
     set_channel(cid)
-    await update.message.reply_text(f"✅ Channel set ho gaya: {cid}\n\nAb /sendchannel 1 likh ke bhej sakte ho!")
+   await update.message.reply_text(f"✅ Channel set ho gaya: {cid}\n\nAb Quiz Card ke Send to channel button se quiz bhej sakte ho!")
 
 async def sendchannel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     cid = get_channel()
