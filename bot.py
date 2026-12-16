@@ -67,9 +67,10 @@ def make_publish_kb(qid, title):
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("Start this quiz", url=f"https://t.me/One8QuizMasterBot?start=play_{qid}")],
         [InlineKeyboardButton("Start quiz in group", url=f"https://t.me/One8QuizMasterBot?startgroup=play_{qid}")],
-       [InlineKeyboardButton("Share quiz", url=f"https://t.me/share/url?url=https%3A%2F%2Ft.me%2FOne8QuizMasterBot%3Fstart%3Dplay_{qid}")]
+        [InlineKeyboardButton("Share quiz", url=f"https://t.me/share/url?url=https%3A%2F%2Ft.me%2FOne8QuizMasterBot%3Fstart%3Dplay_{qid}")],
+        [InlineKeyboardButton("✏️ Edit Quiz", callback_data=f"editquiz_{qid}")],
+        [InlineKeyboardButton("📢 Send to channel", callback_data=f"sendchannel_{qid}")]
     ])
-
 async def safe_stop_poll(context, chat_id, msg_id):
     if msg_id is None:
         return
@@ -230,9 +231,67 @@ async def done(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def answer_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
     uid = query.from_user.id
     data = query.data
+
+    if data.startswith("editquiz_"):
+        qid = data.split("_", 1)[1]
+        q = quizzes.get(qid)
+
+        if not q:
+            await query.answer("Quiz nahi mila!", show_alert=True)
+            return
+
+        if q.get("owner") != uid:
+            await query.answer("Sirf quiz banane wala edit kar sakta hai.", show_alert=True)
+            return
+
+        await query.answer()
+        edit_state[uid] = {'qid': qid, 'step': 'wait_qnum'}
+        await context.bot.send_message(
+            chat_id=uid,
+            text=f"✏️ Edit: {q['title']} ({len(q['questions'])} Q)\\n\\nKaunsa Question badalna hai? Sirf number bhejo!"
+        )
+        return
+
+    if data.startswith("sendchannel_"):
+        qid = data.split("_", 1)[1]
+        q = quizzes.get(qid)
+
+        if not q:
+            await query.answer("Quiz nahi mila!", show_alert=True)
+            return
+
+        if q.get("owner") != uid:
+            await query.answer("Sirf quiz banane wala bhej sakta hai.", show_alert=True)
+            return
+
+        cid = get_channel()
+
+        if not cid:
+            await query.answer("Pehle /setchannel se channel set karo.", show_alert=True)
+            return
+
+        await query.answer()
+
+        try:
+            await context.bot.send_message(
+                chat_id=cid,
+                text=make_publish_text(q),
+                reply_markup=make_publish_kb(qid, q['title'])
+            )
+            await context.bot.send_message(
+                chat_id=uid,
+                text=f"✅ Quiz channel {cid} par bhej diya!"
+            )
+        except Exception as e:
+            await context.bot.send_message(
+                chat_id=uid,
+                text=f"❌ Channel par nahi bheja gaya. Bot Admin hai? Error: {e}"
+            )
+        return
+
+    await query.answer()
     if data.startswith("editans_"):
         if uid not in edit_state:
             return
@@ -464,7 +523,7 @@ def main():
     app.add_handler(CommandHandler("stop", stop))
     app.add_handler(CommandHandler("publish", publish))
     app.add_handler(CommandHandler("setchannel", setchannel))
-    app.add_handler(CommandHandler("sendchannel", sendchannel))
+    
     app.add_handler(CallbackQueryHandler(answer_callback))
     app.add_handler(PollAnswerHandler(poll_answer))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
