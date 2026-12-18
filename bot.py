@@ -389,7 +389,7 @@ async def sendchannel(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def myquizzes(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
-    my = [(k, v) for k, v in quizzes.items() if v.get('owner') == uid]
+    my = [(k, v) for k, v in quizzes.items() if v.get('owner') in (None, uid)]
     if not my:
         await update.message.reply_text("Koi quiz nahi hai! /newquiz likho.")
         return
