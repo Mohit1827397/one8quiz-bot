@@ -170,7 +170,7 @@ async def handle_text(update, context):
         q = quizzes[qid]['questions'][idx]
         state['step'] = 'edit_answer'
         state['edit_index'] = idx
-        kb = [[InlineKeyboardButton(f"{chr(65+i)}) {o}", callback_data=f"editans_{qid}{idx}{i}")]
+        kb = [[InlineKeyboardButton(f"{chr(65+i)}) {o}", callback_data=f"editans_{qid}_{idx}_{i}")]
               for i, o in enumerate(q['options'])]
         await update.message.reply_text(
             format_question(idx + 1, q) +
