@@ -69,7 +69,7 @@ def save_quizzes():
     with open(QUIZ_FILE, 'w', encoding='utf-8') as f:
         json.dump(quizzes, f, ensure_ascii=False, indent=2)
 import base64, urllib.request, urllib.error
-GH_TOKEN = os.environ.get("GITHUB_TOKEN", "")
+GH_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
 GH_API = "https://api.github.com/repos/Mohit1827397/one8quiz-bot"
 
 def gh_req(method, path, data=None):
