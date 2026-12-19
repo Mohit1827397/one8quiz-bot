@@ -292,7 +292,7 @@ async def callback(update, context):
             "Kaun sa question theek karna hai? Number bhejo, jaise 50")
         return
     if data.startswith("editans_"):
-        , qid, idx, opt = data.split('')
+        _, qid, idx, opt = data.split('')
         idx, opt = int(idx), int(opt)
         quizzes[qid]['questions'][idx]['correct'] = opt
         save_quizzes()
