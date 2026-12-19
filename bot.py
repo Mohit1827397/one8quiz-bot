@@ -343,15 +343,21 @@ async def callback(update, context):
             f"Total {len(quizzes[qid]['questions'])} question hain.\n\n"
             "Kaun sa question theek karna hai? Number bhejo, jaise 50")
         return
-    if data.startswith("editans_"):
-        _, qid, idx, opt = data.split('')
+  if data.startswith("editans_"):
+        , qid, idx, opt = data.split('')
         idx, opt = int(idx), int(opt)
         quizzes[qid]['questions'][idx]['correct'] = opt
-        save_quizzes()
         user_state.pop(uid, None)
         await query.edit_message_text(f"✅ Q{idx+1} ka answer theek ho gaya! Sahi answer: {chr(65+opt)})")
+        try:
+            save_quizzes()
+        except Exception as e:
+            print("save error", e)
         await send_card(context.bot, query.message.chat_id, qid)
-        await send_backup(context.bot, query.message.chat_id)
+        try:
+            await send_backup(context.bot, query.message.chat_id)
+        except Exception as e:
+            print("backup error", e)
         return
     if data.startswith("sendch_"):
         qid = data.split('_')[1]
