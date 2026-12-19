@@ -288,6 +288,27 @@ async def callback(update, context):
     await query.answer()
     uid = query.from_user.id
     data = query.data
+    if data.startswith("ready_") or data.startswith("startquiz_"):
+        chat_id = query.message.chat.id
+        quiz = active.get(chat_id)
+        if not quiz or quiz.get('started'):
+            return
+        if data.startswith("ready_"):
+            quiz['ready'][uid] = query.from_user.first_name
+            names = "\n".join(f"✅ {n}" for n in quiz['ready'].values())
+            kb = InlineKeyboardMarkup([[InlineKeyboardButton("✋ I am Ready", callback_data=f"ready_{chat_id}")], [InlineKeyboardButton("▶️ Start Quiz", callback_data=f"startquiz_{chat_id}")]])
+            try:
+                await query.edit_message_text(f"🎯 Quiz: {quiz['title']}\n❓ {len(quiz['questions'])} Questions\n\nReady ({len(quiz['ready'])}):\n{names}\n\nSab ready ho jaye to Start Quiz dabao!", reply_markup=kb)
+            except Exception:
+                pass
+            return
+        quiz['started'] = True
+        try:
+            await query.edit_message_text(f"🎯 {quiz['title']}\n▶️ Quiz shuru ho raha hai... 3...2...1... GO!")
+        except Exception:
+            pass
+        await send_next(chat_id, context)
+        return
     if data.startswith("setans_"):
         state = user_state.get(uid)
         if not state or state.get('step') != 'answers':
@@ -457,11 +478,9 @@ async def play(update, context):
     active[chat_id] = {'qid': qid, 'title': qd['title'], 'questions': qd['questions'],
                        'time': qd.get('time', 25), 'index': 0, 'scores': {}, 'names': {},
                        'user_time': {}, 'poll_id': None, 'poll_msg_id': None,
-                       'current_correct': None, 'current_start': None, 'task': None}
-    await update.message.reply_text(
-        f"🎮 Quiz: {qd['title']}\n❓ {len(qd['questions'])} Questions\n"
-        f"⏳ {qd.get('time',25)} sec har question!\n\n3...2...1... GO! 🔥")
-    await send_next(chat_id, context)
+                       'current_correct': None, 'current_start': None, 'task': None, 'ready': {}, 'started': False}
+    kb = InlineKeyboardMarkup([[InlineKeyboardButton("✋ I am Ready", callback_data=f"ready_{chat_id}")], [InlineKeyboardButton("▶️ Start Quiz", callback_data=f"startquiz_{chat_id}")]])
+    await update.message.reply_text(f"🎯 Quiz: {qd['title']}\n❓ {len(qd['questions'])} Questions\n⏱️ {qd.get('time',25)} sec har question\n\nReady ho to I am Ready dabao!", reply_markup=kb)
 
 async def send_next(chat_id, context):
     quiz = active.get(chat_id)
@@ -523,30 +542,31 @@ async def finish(chat_id, context):
     quiz = active.pop(chat_id, None)
     if not quiz:
         return
-    if quiz.get('task'):
-        quiz['task'].cancel()
-    answered = min(quiz['index'] + 1, len(quiz['questions']))
-    if quiz['index'] >= len(quiz['questions']):
-        answered = len(quiz['questions'])
-    scores, names, times = quiz['scores'], quiz['names'], quiz['user_time']
-    text = f"🏁 The quiz \"{quiz['title']}\" has finished!\n\n{answered} questions answered\n\n"
-    if scores:
-        ranked = sorted(scores.items(), key=lambda x: (x[1], -times.get(x[0], 9999)), reverse=True)
-        medals = ["🥇", "🥈", "🥉"]
-        for i, (uid, sc) in enumerate(ranked[:10]):
-            mark = medals[i] if i < 3 else f"{i+1}."
-            text += f"{mark} {names.get(uid,'Player')} – {sc} ({format_time(times.get(uid,0))})\n"
-        text += "\n🏆 Congratulations to the winners!"
-    else:
-        text += "Kisi ne answer nahi diya."
-    kb = InlineKeyboardMarkup([
-        [InlineKeyboardButton("Start this quiz", url=f"https://t.me/{BOT_USERNAME}?start=play_{quiz['qid']}")],
-        [InlineKeyboardButton("Start quiz in group", url=f"https://t.me/{BOT_USERNAME}?startgroup=play_{quiz['qid']}")],
-        [InlineKeyboardButton("Share quiz", switch_inline_query=f"play_{quiz['qid']}")],
-        [InlineKeyboardButton("✏️ Edit Quiz", callback_data=f"editquiz_{quiz['qid']}")],
-        [InlineKeyboardButton("📢 Send to channel", callback_data=f"sendch_{quiz['qid']}")],
-    ])
-    await context.bot.send_message(chat_id, text, reply_markup=kb)
+      task = quiz.get('task')
+        if task and task is not asyncio.current_task():
+        task.cancel()
+        answered = min(quiz['index'] + 1, len(quiz['questions']))
+        if quiz['index'] >= len(quiz['questions']):
+            answered = len(quiz['questions'])
+        scores, names, times = quiz['scores'], quiz['names'], quiz['user_time']
+        text = f"🏁 The quiz \"{quiz['title']}\" has finished!\n\n{answered} questions answered\n\n"
+        if scores:
+            ranked = sorted(scores.items(), key=lambda x: (x[1], -times.get(x[0], 9999)), reverse=True)
+            medals = ["🥇", "🥈", "🥉"]
+            for i, (uid, sc) in enumerate(ranked[:10]):
+                mark = medals[i] if i < 3 else f"{i+1}."
+                text += f"{mark} {names.get(uid,'Player')} – {sc} ({format_time(times.get(uid,0))})\n"
+            text += "\n🏆 Congratulations to the winners!"
+        else:
+            text += "Kisi ne answer nahi diya."
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("Start this quiz", url=f"https://t.me/{BOT_USERNAME}?start=play_{quiz['qid']}")],
+            [InlineKeyboardButton("Start quiz in group", url=f"https://t.me/{BOT_USERNAME}?startgroup=play_{quiz['qid']}")],
+            [InlineKeyboardButton("Share quiz", switch_inline_query=f"play_{quiz['qid']}")],
+            [InlineKeyboardButton("✏️ Edit Quiz", callback_data=f"editquiz_{quiz['qid']}")],
+            [InlineKeyboardButton("📢 Send to channel", callback_data=f"sendch_{quiz['qid']}")],
+        ])
+        await context.bot.send_message(chat_id, text, reply_markup=kb)
 
 async def stop(update, context):
     chat_id = update.effective_chat.id
