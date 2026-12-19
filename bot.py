@@ -43,7 +43,7 @@ quizzes = load_quizzes()
 user_state = {}
 active_quizzes = {}
 edit_state = {}
-
+pending_quizzes = {}
 def format_time(sec):
     sec = float(sec)
     if sec < 60:
