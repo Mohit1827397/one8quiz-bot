@@ -358,7 +358,7 @@ if data.startswith("editans_"):
         await send_backup(context.bot, query.message.chat_id)
     except Exception as e:
         print("backup error", e)
-    return
+        return
     if data.startswith("sendch_"):
         qid = data.split('_')[1]
         channel = get_channel()
