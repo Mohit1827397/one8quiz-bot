@@ -157,9 +157,7 @@ async def send_card(bot, chat_id, qid):
 async def send_backup(bot, chat_id):
     try:
         save_quizzes()
-        with open(QUIZ_FILE, 'rb') as f:
-            await bot.send_document(chat_id, f, filename="quizzes.json",
-                caption="💾 Ye file GitHub pe quizzes.json me daal do, fir deploy ke baad bhi quiz nahi udega.")
+        
     except Exception:
         pass
 
