@@ -192,7 +192,7 @@ async def handle_text(update, context):
             f"✅ {len(got)} question mile! Total {len(state['questions'])} ho gaye!\n"
             "Aur bhejo ya /done likho.")
         return
-        async def ask_answer(msg, state, edit=False):
+async def ask_answer(msg, state, edit=False):
     for i, q in enumerate(state['questions']):
         if 'correct' not in q:
             state['pending'] = i
