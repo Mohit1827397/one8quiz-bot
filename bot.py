@@ -6,15 +6,40 @@ from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, Cal
 TOKEN = os.environ.get("BOT_TOKEN")
 QUIZ_FILE = os.environ.get("QUIZ_FILE", "quizzes.json")
 CHANNEL_FILE = os.environ.get("CHANNEL_FILE", "channel.txt")
+BOT_USERNAME = os.environ.get("BOT_USERNAME", "One8QuizMasterBot")
 
 app_flask = Flask("bot")
 @app_flask.route('/')
 def home():
     return "Bot is Live!", 200
 def run_flask():
-    port = int(os.environ.get("PORT", 10000))
-    app_flask.run(host="0.0.0.0", port=port)
+    app_flask.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
 threading.Thread(target=run_flask, daemon=True).start()
+
+def normalize_question(q):
+    if not isinstance(q, dict):
+        return None
+    if "options" in q and "question" in q:
+        opts = [str(o).strip() for o in q["options"]][:4]
+        if len(opts) < 4:
+            return None
+        return {"question": str(q["question"]).strip(), "options": opts,
+                "correct": int(q.get("correct", q.get("answer", 0)))}
+    raw = q.get("opts", [])
+    if not raw:
+        return None
+    parts = re.split(r"\(([A-D])\)", str(raw[0]))
+    found = {}
+    for i in range(1, len(parts) - 1, 2):
+        found[parts[i]] = parts[i + 1].strip().strip(",")
+    opts = [found.get(x, "-") for x in "ABCD"]
+    question = re.sub(r"^\s*\d+\.\s*", "", str(q.get("q", ""))).strip()
+    correct = int(q.get("answer", 0))
+    if len(raw) > 1:
+        m = re.search(r"\(([A-D])\)", str(raw[1]))
+        if m:
+            correct = "ABCD".index(m.group(1))
+    return {"question": question, "options": opts, "correct": correct}
 
 def load_quizzes():
     if not os.path.exists(QUIZ_FILE):
@@ -22,595 +47,480 @@ def load_quizzes():
     try:
         with open(QUIZ_FILE, 'r', encoding='utf-8') as f:
             data = json.load(f)
-        if not isinstance(data, dict):
-            return {}
-        for quiz in data.values():
-            if not isinstance(quiz, dict):
-                continue
-            fixed_questions = []
-            for item in quiz.get("questions", []):
-                if not isinstance(item, dict):
-                    continue
-                question = item.get("question", item.get("q", ""))
-                options = item.get("options")
-                old_opts = item.get("opts", [])
-                if not options:
-                    option_text = str(old_opts[0]) if old_opts else ""
-                    options = re.findall(r"\(([A-D])\)\s*(.?)(?=\s\([A-D]\)\s*|$)", option_text)
-                    options = [value.strip() for _, value in options]
-                options = [str(x).strip() for x in (options or [])][:4]
-                correct = item.get("correct")
-                if correct is None:
-                    answer_text = " ".join(str(x) for x in old_opts[1:])
-                    match = re.search(r"उत्तर\s*[:：]?\s*\(([A-D])\)", answer_text, re.I)
-                    if match:
-                        correct = ord(match.group(1).upper()) - 65
-                    else:
-                        correct = item.get("answer", 0)
-                try:
-                    correct = int(correct)
-                except (TypeError, ValueError):
-                    correct = 0
-                if len(options) == 4:
-                    fixed_questions.append({"question": str(question), "options": options,
-                                             "correct": correct if 0 <= correct < 4 else 0})
-            if fixed_questions:
-                quiz["questions"] = fixed_questions
-                quiz.setdefault("time", 25)
-        return data
-    except Exception as e:
-        print(f"Quiz file load error: {e}")
+    except Exception:
         return {}
+    if not isinstance(data, dict):
+        return {}
+    out = {}
+    for qid, quiz in data.items():
+        if not isinstance(quiz, dict):
+            continue
+        qs = []
+        for item in quiz.get("questions", []):
+            nq = normalize_question(item)
+            if nq and nq["question"]:
+                qs.append(nq)
+        if qs:
+            out[str(qid)] = {"title": quiz.get("title", "Mera Quiz"), "questions": qs,
+                             "time": int(quiz.get("time", 25)), "owner": quiz.get("owner")}
+    return out
 
 def save_quizzes():
     with open(QUIZ_FILE, 'w', encoding='utf-8') as f:
         json.dump(quizzes, f, ensure_ascii=False, indent=2)
 
-def get_channel():
-    if os.path.exists(CHANNEL_FILE):
-        with open(CHANNEL_FILE, 'r', encoding='utf-8') as f:
-            return f.read().strip()
-    return ""
-
-def set_channel(cid):
-    with open(CHANNEL_FILE, 'w', encoding='utf-8') as f:
-        f.write(cid)
-
 quizzes = load_quizzes()
 user_state = {}
-active_quizzes = {}
-edit_state = {}
-pending_quizzes = {}
-def format_time(sec):
-    sec = float(sec)
-    if sec < 60:
-        if sec < 10:
-            return f"{sec:.1f} sec"
-        return f"{int(sec)} sec"
-    return f"{int(sec//60)} min {int(sec%60)} sec"
+active = {}
 
+def get_channel():
+    if os.environ.get("CHANNEL_ID"):
+        return os.environ["CHANNEL_ID"]
+    if os.path.exists(CHANNEL_FILE):
+        return open(CHANNEL_FILE, encoding='utf-8').read().strip() or None
+    return None
 
-def make_publish_text(q):
-    title = q.get("title", "My Quiz")
-    total = len(q.get("questions", []))
-    secs = format_time(q.get("time", 25))
+def format_question(number, q):
+    opts_text = "\n".join(f"{chr(65+i)}) {o}" for i, o in enumerate(q['options']))
+    return f"Q{number}\n{q['question']}\n\n{opts_text}"
 
-    text = f"📦 Quiz • ❤️📚 [{title}] 📚❤️\n"
-    text += f"📝 {total} questions • ⏳ {secs}\n"
-    text += "\n🎯 Useful for All Competitive Exams"
-    return text
+def card_text(qid):
+    q = quizzes[qid]
+    return (f"📦 Quiz • ❤️📚 [{q['title']}] 📚❤️\n"
+            f"📝 {len(q['questions'])} questions • ⏳ {q.get('time',25)} sec\n\n"
+            f"🎯 Useful for All Competitive Exams")
 
-def make_publish_kb(qid, title):
+def card_keyboard(qid):
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("Start this quiz", url=f"https://t.me/One8QuizMasterBot?start=play_{qid}")],
-        [InlineKeyboardButton("Start quiz in group", url=f"https://t.me/One8QuizMasterBot?startgroup=play_{qid}")],
-        [InlineKeyboardButton("Share quiz", url=f"https://t.me/share/url?url=https%3A%2F%2Ft.me%2FOne8QuizMasterBot%3Fstart%3Dplay_{qid}")],
+        [InlineKeyboardButton("Start this quiz", url=f"https://t.me/{BOT_USERNAME}?start=play_{qid}")],
+        [InlineKeyboardButton("Start quiz in group", url=f"https://t.me/{BOT_USERNAME}?startgroup=play_{qid}")],
+        [InlineKeyboardButton("Share quiz", switch_inline_query=f"play_{qid}")],
         [InlineKeyboardButton("✏️ Edit Quiz", callback_data=f"editquiz_{qid}")],
-        [InlineKeyboardButton("📢 Send to channel", callback_data=f"sendchannel_{qid}")]
+        [InlineKeyboardButton("📢 Send to channel", callback_data=f"sendch_{qid}")],
     ])
-async def safe_stop_poll(context, chat_id, msg_id):
-    if msg_id is None:
-        return
+
+async def send_card(bot, chat_id, qid):
+    await bot.send_message(chat_id, card_text(qid), reply_markup=card_keyboard(qid))
+
+async def send_backup(bot, chat_id):
     try:
-        await context.bot.stop_poll(chat_id, msg_id)
+        save_quizzes()
+        with open(QUIZ_FILE, 'rb') as f:
+            await bot.send_document(chat_id, f, filename="quizzes.json",
+                caption="💾 Ye file GitHub pe quizzes.json me daal do, fir deploy ke baad bhi quiz nahi udega.")
     except Exception:
         pass
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    args = context.args
-    if args and args[0].startswith("play_"):
-        qid = args[0].replace("play_", "")
-        context.args = [qid]
+def resolve_id(text):
+    text = str(text).strip()
+    if text in quizzes:
+        return text
+    try:
+        return list(quizzes.keys())[int(text) - 1]
+    except Exception:
+        return None
+
+async def start(update, context):
+    if context.args and context.args[0].startswith("play_"):
+        context.args = [context.args[0][5:]]
         await play(update, context)
         return
-    await update.message.reply_text("Namaste! 🙏\n\n/newquiz - Naya quiz banao\n/title - Quiz ka naam badlo\n/edit - Kisi bhi Answer ko badlo\n/myquizzes - Mere quizzes\n/play - Group me quiz khelo\n/publish - Channel jaisa Card dekho\n/setchannel - Channel set karo\n/sendchannel - Bot se Channel pe bhejo\n/stop - Quiz roko + Final Result")
+    await update.message.reply_text(
+        "Namaste! 🙏\n\n/newquiz - Naya quiz banao\n/myquizzes - Mere quizzes\n"
+        "/play <ID> - Quiz khelo\n/stop - Quiz roko + Final Result\n"
+        "/publish <number> - Card bhejo\n/setchannel @channel - Channel set karo")
 
-async def newquiz(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def newquiz(update, context):
     uid = update.effective_user.id
-    user_state[uid] = {'step': 'waiting_questions', 'title': 'My Quiz', 'questions': []}
-    await update.message.reply_text("📝 Naya Quiz!\n\nNaam ke liye: /title BIOLOGY BLOOD\n\nFir Questions bhejo:\nQ1. Question?\nOption1\nOption2\nOption3\nOption4\n\nFir Answer Key bhejo, aise:\nQ1-B\nQ2-A\nQ3-C\n\nYa /done likh ke Button se Answer do!")
+    user_state[uid] = {'step': 'title', 'title': 'Mera Quiz', 'questions': []}
+    await update.message.reply_text("📝 Naya Quiz!\n\nPehle quiz ka naam bhejo, jaise:\nChapter 7 - Lucent Chemistry")
 
-async def title_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    uid = update.effective_user.id
-    if uid not in user_state:
-        await update.message.reply_text("Pehle /newquiz likho, fir /title likhna!")
-        return
-    if not context.args:
-        await update.message.reply_text("Likho: /title SCIENCE QUIZ")
-        return
-    t = " ".join(context.args)
-    user_state[uid]['title'] = t
-    await update.message.reply_text(f"✅ Quiz ka naam ho gaya: {t}\n\nAb Questions bhejo!")
+def parse_questions(text):
+    lines = [l.strip() for l in text.split('\n') if l.strip()]
+    parsed, cur = [], None
+    for line in lines:
+        m = re.match(r'^(?:Q|प्रश्न|Question)?\s*\.?\s*(\d+)\s*[\.\)]?\s*(.*)', line, re.IGNORECASE)
+        opt = re.match(r'^([A-Da-d])\s*[\)\.\:]\s*(.+)', line)
+        if m and not opt and (line.upper().startswith('Q') or re.match(r'^\d+\s*[\.\)]', line)):
+            if cur:
+                parsed.append(cur)
+            cur = {'question': m.group(2).strip(), 'options': []}
+        elif cur is not None and not cur['question'] and not opt:
+            cur['question'] = line
+        elif cur is not None and len(cur['options']) < 4:
+            cur['options'].append(opt.group(2).strip() if opt else line)
+        elif cur is not None:
+            cur['question'] += " " + line
+    if cur:
+        parsed.append(cur)
+    return [q for q in parsed if len(q['options']) == 4 and q['question']]
 
-async def edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    uid = update.effective_user.id
-    args = context.args
-    if len(args) >= 3:
-        try:
-            qnum = int(args[0])
-            ques_num = int(args[1])
-            letter = args[2].upper()
-            if letter not in ['A', 'B', 'C', 'D']:
-                await update.message.reply_text("Letter A/B/C/D me se likho! Jaise: /edit 1 2 B")
-                return
-            qid = list(quizzes.keys())[qnum - 1]
-            q = quizzes[qid]
-            if not (1 <= ques_num <= len(q['questions'])):
-                await update.message.reply_text(f"Q{ques_num} hai hi nahi! Is quiz me {len(q['questions'])} Q hai!")
-                return
-            old = q['questions'][ques_num - 1]['options'][q['questions'][ques_num - 1]['correct']]
-            new_idx = ord(letter) - 65
-            q['questions'][ques_num - 1]['correct'] = new_idx
-            save_quizzes()
-            new = q['questions'][ques_num - 1]['options'][new_idx]
-            await update.message.reply_text(f"✅ Ho gaya! Edit Done!\n\nQuiz: {q['title']}\nQ{ques_num}. {q['questions'][ques_num - 1]['question']}\n\nPehle Sahi tha: {old}\nAb Sahi hai: {new} ({letter})")
-            return
-        except Exception:
-            await update.message.reply_text("Galat likha! Sahi tarika:\n/edit 1 2 B")
-            return
-    if len(args) >= 1:
-        try:
-            qnum = int(args[0])
-            qid = list(quizzes.keys())[qnum - 1]
-            edit_state[uid] = {'qid': qid, 'step': 'wait_qnum'}
-            q = quizzes[qid]
-            await update.message.reply_text(f"✏️ Edit: {q['title']} ({len(q['questions'])} Q)\n\nKaunsa Question badalna hai? Sirf number bhejo!\nJaise: 2 (matlab Q2)")
-            return
-        except Exception:
-            await update.message.reply_text("Galat! Likho: /edit 1")
-            return
-    await update.message.reply_text("✏️ Edit kaise kare?\n\nFast wala:\n/edit 1 2 B\nMatlab Quiz 1, Q2 ka Answer B kar do!\n\nAaram se wala:\n/edit 1\nFir Q number bhejo, fir Button se Answer chun lo!")
-
-async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def handle_text(update, context):
     uid = update.effective_user.id
     text = update.message.text.strip()
-    if uid in edit_state and edit_state[uid].get('step') == 'wait_qnum':
-        if text.isdigit():
-            qnum = int(text)
-            qid = edit_state[uid]['qid']
-            q = quizzes[qid]
-            if not (1 <= qnum <= len(q['questions'])):
-                await update.message.reply_text(f"Q{qnum} hai hi nahi! 1 se {len(q['questions'])} tak bhejo!")
-                return
-            edit_state[uid]['qnum'] = qnum
-            edit_state[uid]['step'] = 'wait_ans'
-            qq = q['questions'][qnum - 1]
-            cur = qq['options'][qq['correct']]
-            kb = [[InlineKeyboardButton(f"{opt}", callback_data=f"editans_{j}")] for j, opt in enumerate(qq['options'])]
-            await update.message.reply_text(f"Q{qnum}. {qq['question']}\n\nAbhi Sahi hai: {cur}\n\nNaya Sahi wala chun lo 👇", reply_markup=InlineKeyboardMarkup(kb))
-            return
     if uid not in user_state:
         return
     state = user_state[uid]
-    ans_matches = re.findall(r'Q\s*(\d+)\s*[-:]\s*([A-Da-d])', text)
-    if ans_matches and state.get('questions'):
-        fixed = 0
-        for qnum, letter in ans_matches:
-            idx = int(qnum) - 1
-            if 0 <= idx < len(state['questions']):
-                state['questions'][idx]['correct'] = ord(letter.upper()) - 65
-                fixed += 1
-        left = sum(1 for q in state['questions'] if 'correct' not in q)
-        await update.message.reply_text(f"✅ Answer Key mil gayi! {fixed} Answer set ho gaye!\nBache hue: {left}\n\nAb /done likh do!")
+    if state['step'] == 'edit_number':
+        qid = state['edit_qid']
+        if not text.isdigit() or not (1 <= int(text) <= len(quizzes[qid]['questions'])):
+            await update.message.reply_text(f"Galat number! 1 se {len(quizzes[qid]['questions'])} ke beech ka number bhejo, jaise 50")
+            return
+        idx = int(text) - 1
+        q = quizzes[qid]['questions'][idx]
+        state['step'] = 'edit_answer'
+        state['edit_index'] = idx
+        kb = [[InlineKeyboardButton(f"{chr(65+i)}) {o}", callback_data=f"editans_{qid}{idx}{i}")]
+              for i, o in enumerate(q['options'])]
+        await update.message.reply_text(
+            format_question(idx + 1, q) +
+            f"\n\nAbhi sahi answer: {chr(65+q['correct'])})\nJo sahi hai uspe click karo 👇",
+            reply_markup=InlineKeyboardMarkup(kb))
         return
-    if state['step'] in ['waiting_questions', 'choosing_answer']:
-        lines = [l.strip() for l in text.split('\n') if l.strip()]
-        parsed = []
-        cur = None
-        for line in lines:
-            if re.match(r'^Q\s*\d+\s*[-:]\s*[A-Da-d]\s*$', line):
-                continue
-            if re.match(r'^(?:Q|प्रश्न|Question)?\s*\.?\s*\d+\s*[\.\)]\s*.+', line, re.IGNORECASE) and not re.match(r'^[A-Da-d][\)\.\:]', line):
-                if cur:
-                    parsed.append(cur)
-                qtext = re.split(r'^\s*(?:Q|प्रश्न|Question)?\s*\.?\s*\d+\s*[\.\)]\s*', line, maxsplit=1, flags=re.IGNORECASE)[-1].strip()
-                cur = {'question': qtext, 'options': []}
-            elif cur is not None and len(cur['options']) < 4:
-                clean = line
-                if len(clean) > 2 and clean[1] in [')', '.', ':'] and clean[0] in 'ABCDabcd':
-                    clean = clean[2:].strip()
-                cur['options'].append(clean)
-            elif cur is None:
-                cur = {'question': line, 'options': []}
-        if cur:
-            parsed.append(cur)
-        for q in parsed:
-            if len(q['options']) == 4:
-                state['questions'].append(q)
-        state['step'] = 'waiting_questions'
-        await update.message.reply_text(f"✅ {len(parsed)} question mile! Total {len(state['questions'])} ho gaye!\n\nAb Answer Key bhejo aise:\nQ1-B\nQ2-A\nQ3-C\nYa /done likh ke Button se Answer do!")
+    if state['step'] == 'title':
+        state['title'] = text[:80]
+        state['step'] = 'questions'
+        await update.message.reply_text(
+            f"✅ Naam set: {state['title']}\n\nAb questions bhejo is format me:\n\n"
+            "Q1\nQuestion?\n\nA) Option\nB) Option\nC) Option\nD) Option\n\n"
+            "20-20 karke bhejo, sab ho jaye to /done likho.")
         return
+    if state['step'] == 'questions':
+        got = parse_questions(text)
+        state['questions'].extend(got)
+        await update.message.reply_text(
+            f"✅ {len(got)} question mile! Total {len(state['questions'])} ho gaye!\n"
+            "Aur bhejo ya /done likho.")
+        return
+        async def ask_answer(msg, state, edit=False):
+    for i, q in enumerate(state['questions']):
+        if 'correct' not in q:
+            state['pending'] = i
+            kb = [[InlineKeyboardButton(f"{chr(65+j)}) {o}", callback_data=f"setans_{j}")]
+                  for j, o in enumerate(q['options'])]
+            text = (format_question(i + 1, q) +
+                    f"\n\n({i+1}/{len(state['questions'])}) - Sahi wale pe click karo!")
+            if edit:
+                await msg.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
+            else:
+                await msg.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
+            return True
+    return False
 
-async def done(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def done(update, context):
     uid = update.effective_user.id
-    if uid not in user_state or not user_state[uid]['questions']:
+    if uid not in user_state or not user_state[uid].get('questions'):
         await update.message.reply_text("Pehle questions to bhejo! /newquiz likho.")
         return
     state = user_state[uid]
-    for i, q in enumerate(state['questions']):
-        if 'correct' not in q:
-            state['step'] = 'choosing_answer'
-            state['pending_index'] = i
-            kb = [[InlineKeyboardButton(f"{opt}", callback_data=f"ans_{j}")] for j, opt in enumerate(q['options'])]
-            await update.message.reply_text(f"Q{i+1}. {q['question']}\n\n({i+1}/{len(state['questions'])}) - Sahi wale pe click kar!", reply_markup=InlineKeyboardMarkup(kb))
-            return
-    verify = "✅ Sab Answer set hai! Check kar lo:\n\n"
-    for i, q in enumerate(state['questions'][:5]):
-        correct_opt = q['options'][q['correct']]
-        verify += f"Q{i+1} - Sahi: {correct_opt}\n"
-    if len(state['questions']) > 5:
-        verify += f"... aur {len(state['questions'])-5} aur!\n"
-    verify += "\nGalat lage to /done ke baad bhi /edit se badal sakte ho!"
-    await update.message.reply_text(verify)
-    state['step'] = 'choosing_time'
-    kb = [[InlineKeyboardButton("15 sec", callback_data="time_15")], [InlineKeyboardButton("25 sec", callback_data="time_25")], [InlineKeyboardButton("30 sec", callback_data="time_30")], [InlineKeyboardButton("60 sec", callback_data="time_60")]]
-    await update.message.reply_text("⏰ Har question ke liye kitna time rakhu?", reply_markup=kb)
+    state['step'] = 'answers'
+    if await ask_answer(update.message, state):
+        return
+    await ask_time(update.message, state)
 
-async def answer_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def ask_time(msg, state, edit=False):
+    state['step'] = 'time'
+    kb = [[InlineKeyboardButton("10 sec", callback_data="time_10"),
+           InlineKeyboardButton("15 sec", callback_data="time_15")],
+          [InlineKeyboardButton("25 sec", callback_data="time_25"),
+           InlineKeyboardButton("30 sec", callback_data="time_30")],
+          [InlineKeyboardButton("1 min", callback_data="time_60")]]
+    text = "⏰ Har question ke liye kitna time rakhu?"
+    if edit:
+        await msg.edit_message_text(text, reply_markup=InlineKeyboardMarkup(kb))
+    else:
+        await msg.reply_text(text, reply_markup=InlineKeyboardMarkup(kb))
+
+async def callback(update, context):
     query = update.callback_query
+    await query.answer()
     uid = query.from_user.id
     data = query.data
-
-    if data.startswith("ready_"):
-        qid = data.split("_", 1)[1]
-        chat_id = query.message.chat_id
-        if pending_quizzes.get(chat_id) != qid:
-            await query.answer("यह Ready बटन अब सक्रिय नहीं है।", show_alert=True)
+    if data.startswith("setans_"):
+        state = user_state.get(uid)
+        if not state or state.get('step') != 'answers':
             return
-        if qid not in quizzes:
-            pending_quizzes.pop(chat_id, None)
-            await query.answer("Quiz नहीं मिला!", show_alert=True)
+        state['questions'][state['pending']]['correct'] = int(data.split('_')[1])
+        if await ask_answer(query, state, edit=True):
             return
-        if chat_id in active_quizzes:
-            await query.answer("एक Quiz पहले से चल रहा है।", show_alert=True)
-            return
-        qd = quizzes[qid]
-        pending_quizzes.pop(chat_id, None)
-        active_quizzes[chat_id] = {
-            'quiz_id': qid, 'title': qd['title'], 'questions': qd['questions'],
-            'time': qd.get('time', 25), 'index': 0, 'scores': {}, 'names': {},
-            'user_time': {}, 'start_time': time.time(), 'total_answered': 0,
-            'current_correct': None, 'poll_id': None, 'poll_msg_id': None,
-            'current_start': None
-        }
-        await query.answer("Quiz शुरू हो गया!")
-        await query.edit_message_text(
-            f"🚀 {qd['title']} शुरू हो गया!\n"
-            f"एक-एक करके सवाल आएँगे। हर सवाल के लिए {qd.get('time', 25)} सेकंड हैं।"
-        )
-        await send_next_question(chat_id, context)
+        await ask_time(query, state, edit=True)
         return
-
-    if data.startswith("editquiz_"):
-        qid = data.replace("editquiz_", "", 1)
-        if qid not in quizzes:
-            await query.answer("Quiz nahi mila!", show_alert=True)
-            return
-        await query.answer()
-        await query.message.reply_text(f"✏️ Quiz edit karne ke liye:\n/edit {list(quizzes.keys()).index(qid)+1}")
-        return
-
-    if data.startswith("sendchannel_"):
-        qid = data.replace("sendchannel_", "", 1)
-        if qid not in quizzes:
-            await query.answer("Quiz nahi mila!", show_alert=True)
-            return
-        cid = get_channel()
-        if not cid:
-            await query.answer("Pehle /setchannel karo!", show_alert=True)
-            return
-        try:
-            q = quizzes[qid]
-            await context.bot.send_message(chat_id=cid, text=make_publish_text(q), reply_markup=make_publish_kb(qid, q['title']))
-            await query.answer("Channel par bhej diya!")
-        except Exception as e:
-            await query.answer(f"Error: {e}", show_alert=True)
-        return
-
-    if data.startswith("editans_"):
-        if uid not in edit_state:
-            await query.answer("Edit session nahi mili!", show_alert=True)
-            return
-        st = edit_state[uid]
-        q = quizzes[st['qid']]['questions'][st['qnum'] - 1]
-        new_idx = int(data.replace("editans_", ""))
-        old = q['correct']
-        q['correct'] = new_idx
-        save_quizzes()
-        del edit_state[uid]
-        await query.edit_message_text(f"✅ Answer badal diya!\nPehle: {q['options'][old]}\nAb: {q['options'][new_idx]}")
-        return
-
-    if data.startswith("ans_"):
-        if uid not in user_state:
-            await query.answer()
-            return
-        st = user_state[uid]
-        if st.get('step') != 'choosing_answer':
-            await query.answer()
-            return
-        idx = st['pending_index']
-        st['questions'][idx]['correct'] = int(data.replace("ans_", ""))
-        await query.answer("Answer set!")
-        await query.edit_message_text(f"Q{idx+1} ka Answer set ho gaya!")
-        st['step'] = 'waiting_questions'
-        return
-
     if data.startswith("time_"):
-        if uid not in user_state:
-            await query.answer()
+        state = user_state.get(uid)
+        if not state:
             return
-        st = user_state[uid]
-        st['time'] = int(data.replace("time_", ""))
-        await query.answer(f"{st['time']} sec set!")
-        shuffle_kb = InlineKeyboardMarkup([
-            [InlineKeyboardButton("Shuffle ON", callback_data="shuffle_on")],
-            [InlineKeyboardButton("Shuffle OFF", callback_data="shuffle_off")]
-        ])
-        await query.edit_message_text(f"⏰ {st['time']} sec per question set!")
-        await query.message.reply_text("Questions ke options shuffle karne hain?", reply_markup=shuffle_kb)
+        state['time'] = int(data.split('_')[1])
+        state['step'] = 'shuffle'
+        kb = [[InlineKeyboardButton("🔀 Shuffle All", callback_data="shuffle_on")],
+              [InlineKeyboardButton("➡️ No Shuffle", callback_data="shuffle_off")]]
+        await query.edit_message_text(f"⏰ Time: {state['time']} sec!\n\nShuffle karu?",
+                                      reply_markup=InlineKeyboardMarkup(kb))
         return
-
     if data.startswith("shuffle_"):
-        if uid not in user_state:
-            await query.answer()
+        state = user_state.get(uid)
+        if not state:
             return
-        st = user_state[uid]
-        shuffle = data == "shuffle_on"
-        qid = str(int(time.time()))
-        final = []
-        for q in st['questions']:
+        qs = []
+        for q in state['questions']:
             opts = q['options'][:]
-            ct = opts[q['correct']]
-            if shuffle:
+            correct_text = opts[q['correct']]
+            if data == "shuffle_on":
                 random.shuffle(opts)
-                nc = opts.index(ct)
-            else:
-                nc = q['correct']
-            final.append({'question': q['question'], 'options': opts, 'correct': nc})
-        quizzes[qid] = {'title': st.get('title', 'My Quiz'), 'questions': final, 'time': st.get('time', 25), 'owner': uid, 'created': time.time()}
+            qs.append({'question': q['question'], 'options': opts,
+                       'correct': opts.index(correct_text)})
+        if data == "shuffle_on":
+            random.shuffle(qs)
+        nums = [int(k) for k in quizzes.keys() if k.isdigit()]
+        qid = str(max(nums) + 1) if nums else "1"
+        quizzes[qid] = {'title': state.get('title', 'Mera Quiz'), 'questions': qs,
+                        'time': state.get('time', 25), 'owner': uid}
         save_quizzes()
         del user_state[uid]
-        kb = make_publish_kb(qid, quizzes[qid]['title'])
-        await query.edit_message_text(f"🎉 Quiz Created!\n\n📌 {quizzes[qid]['title']}\n❓ {len(final)} Questions\n⏰ {quizzes[qid]['time']} sec / question\n\nKoi Answer galat lage to /edit likh ke badal dena!\\nGroup me ja ke /play {qid} likh ke khelo!", parse_mode='Markdown', reply_markup=kb)
+        await query.edit_message_text(f"🎉 Quiz created!\n\n📌 {quizzes[qid]['title']}\n❓ {len(qs)} Questions")
+        await send_card(context.bot, query.message.chat_id, qid)
+        await send_backup(context.bot, query.message.chat_id)
         return
-
-# PART 1: 300 lines khatam
-async def setchannel(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not context.args:
-        await update.message.reply_text("Likho: /setchannel @GyanYoddhaquiz")
-        return
-
-    cid = " ".join(context.args).strip()
-    set_channel(cid)
-    await update.message.reply_text(
-        f"✅ Channel set ho gaya: {cid}\n\n"
-        "Ab Quiz Card ke Send to channel button se quiz bhej sakte ho!"
-    )
-
-async def sendchannel(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    cid = get_channel()
-    if not cid:
-        await update.message.reply_text("Pehle /setchannel @GyanYoddhaquiz likho!")
-        return
-    if not context.args:
-        await update.message.reply_text("Likho: /sendchannel 1")
-        return
-    qid = context.args[0]
-    if qid not in quizzes:
-        try:
-            qid = list(quizzes.keys())[int(qid) - 1]
-        except Exception:
-            await update.message.reply_text("Galat ID! /myquizzes dekho.")
+    if data.startswith("editquiz_"):
+        qid = data.split('_')[1]
+        if qid not in quizzes:
+            await query.message.reply_text("Ye quiz ab nahi hai!")
             return
-    q = quizzes[qid]
-    try:
-        await context.bot.send_message(chat_id=cid, text=make_publish_text(q), reply_markup=make_publish_kb(qid, q['title']))
-        await update.message.reply_text(f"✅ Bhej diya Channel pe! {cid} me ja ke check karo!")
-    except Exception as e:
-        await update.message.reply_text(f"❌ Nahi bheja gaya! Bot ko Channel me Admin banaya hai? Error: {e}")
-
-async def myquizzes(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    uid = update.effective_user.id
-    my = [(k, v) for k, v in quizzes.items() if v.get('owner') in (None, uid)]
-    if not my:
+        user_state[uid] = {'step': 'edit_number', 'edit_qid': qid}
+        await query.message.reply_text(
+            f"✏️ Edit Quiz: {quizzes[qid]['title']}\n"
+            f"Total {len(quizzes[qid]['questions'])} question hain.\n\n"
+            "Kaun sa question theek karna hai? Number bhejo, jaise 50")
+        return
+    if data.startswith("editans_"):
+        , qid, idx, opt = data.split('')
+        idx, opt = int(idx), int(opt)
+        quizzes[qid]['questions'][idx]['correct'] = opt
+        save_quizzes()
+        user_state.pop(uid, None)
+        await query.edit_message_text(f"✅ Q{idx+1} ka answer theek ho gaya! Sahi answer: {chr(65+opt)})")
+        await send_card(context.bot, query.message.chat_id, qid)
+        await send_backup(context.bot, query.message.chat_id)
+        return
+    if data.startswith("sendch_"):
+        qid = data.split('_')[1]
+        channel = get_channel()
+        if not channel:
+            await query.message.reply_text("Pehle channel set karo: /setchannel @tumhara_channel")
+            return
+        try:
+            await send_card(context.bot, channel, qid)
+            await query.message.reply_text("📢 Card channel pe bhej diya!")
+        except Exception as e:
+            await query.message.reply_text(f"Channel pe nahi gaya. Bot ko channel me admin banaya hai?\nError: {e}")
+        return
+  async def myquizzes(update, context):
+    if not quizzes:
         await update.message.reply_text("Koi quiz nahi hai! /newquiz likho.")
         return
     t = "📚 Tumhare Quizzes:\n\n"
-    for i, (qid, q) in enumerate(my):
-        t += f"{i+1}. {q['title']} - {len(q['questions'])} Q - ID: {qid}\n"
+    for i, (qid, q) in enumerate(quizzes.items(), 1):
+        t += f"{i}. {q['title']} - {len(q['questions'])} Q - ID: {qid}\n"
     t += "\nEdit ke liye: /edit 1 2 B\nGroup me: /play <ID>\nCard ke liye: /publish <number>"
-    await update.message.reply_text(t, parse_mode='Markdown')
+    await update.message.reply_text(t)
 
-async def play(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def publish(update, context):
+    if not context.args:
+        await update.message.reply_text("Aise likho: /publish 1")
+        return
+    qid = resolve_id(context.args[0])
+    if not qid:
+        await update.message.reply_text("Quiz nahi mila! /myquizzes dekho.")
+        return
+    await send_card(context.bot, update.effective_chat.id, qid)
+
+async def edit_cmd(update, context):
+    if len(context.args) < 3:
+        await update.message.reply_text("Aise likho: /edit 1 50 B\nMatlab Quiz 1, Q50, sahi answer B")
+        return
+    qid = resolve_id(context.args[0])
+    if not qid or not context.args[1].isdigit():
+        await update.message.reply_text("Galat likha hai! /myquizzes dekho.")
+        return
+    idx = int(context.args[1]) - 1
+    letter = context.args[2].upper()
+    if letter not in "ABCD" or not (0 <= idx < len(quizzes[qid]['questions'])):
+        await update.message.reply_text("Question number ya answer galat hai!")
+        return
+    quizzes[qid]['questions'][idx]['correct'] = "ABCD".index(letter)
+    save_quizzes()
+    await update.message.reply_text(f"✅ Q{idx+1} ka answer {letter}) set ho gaya!")
+    await send_card(context.bot, update.effective_chat.id, qid)
+
+async def setchannel(update, context):
+    if not context.args:
+        await update.message.reply_text("Aise likho: /setchannel @tumhara_channel")
+        return
+    with open(CHANNEL_FILE, 'w', encoding='utf-8') as f:
+        f.write(context.args[0])
+    await update.message.reply_text(f"✅ Channel set ho gaya: {context.args[0]}\nBot ko channel me admin banana mat bhoolna!")
+
+async def sendchannel(update, context):
+    if not context.args:
+        await update.message.reply_text("Aise likho: /sendchannel 1")
+        return
+    qid = resolve_id(context.args[0])
+    channel = get_channel()
+    if not qid:
+        await update.message.reply_text("Quiz nahi mila! /myquizzes dekho.")
+        return
+    if not channel:
+        await update.message.reply_text("Pehle /setchannel @tumhara_channel likho.")
+        return
+    try:
+        await send_card(context.bot, channel, qid)
+        await update.message.reply_text("📢 Card channel pe bhej diya!")
+    except Exception as e:
+        await update.message.reply_text(f"Channel pe nahi gaya. Bot admin hai channel me?\nError: {e}")
+
+def format_time(sec):
+    sec = float(sec)
+    if sec < 60:
+        return f"{sec:.1f} sec" if sec < 10 else f"{int(sec)} sec"
+    return f"{int(sec//60)} min {int(sec%60)} sec"
+
+async def play(update, context):
     chat_id = update.effective_chat.id
-    args = context.args
-    if chat_id in active_quizzes:
-        await update.message.reply_text("Pehle wala quiz chal raha hai! Naya shuru karne ke liye /stop likho.")
+    if chat_id in active:
+        await update.message.reply_text("Pehle wala quiz chal raha hai! /stop karke naya shuru karo.")
         return
-    if not args:
-        if not quizzes:
-            await update.message.reply_text("Koi quiz nahi hai! /newquiz se banao.")
-            return
-        qid = list(quizzes.keys())[-1]
-    else:
-        qid = args[0]
-        if qid not in quizzes:
-            try:
-                qid = list(quizzes.keys())[int(qid) - 1]
-            except Exception:
-                await update.message.reply_text("Quiz ID galat hai! /myquizzes dekho.")
-                return
+    if not context.args:
+        await update.message.reply_text("Kaun sa quiz? Aise likho: /play 1\nList ke liye /myquizzes")
+        return
+    qid = resolve_id(context.args[0])
+    if not qid:
+        await update.message.reply_text("Koi quiz nahi hai is ID ka! /myquizzes dekho.")
+        return
     qd = quizzes[qid]
-    if not qd.get("questions"):
-        await update.message.reply_text("Is quiz me questions nahi mile. Quiz data check karna hoga.")
-        return
-    pending_quizzes[chat_id] = qid
-    kb = InlineKeyboardMarkup([[InlineKeyboardButton("✅ I am ready!", callback_data=f"ready_{qid}")]])
+    active[chat_id] = {'qid': qid, 'title': qd['title'], 'questions': qd['questions'],
+                       'time': qd.get('time', 25), 'index': 0, 'scores': {}, 'names': {},
+                       'user_time': {}, 'poll_id': None, 'poll_msg_id': None,
+                       'current_correct': None, 'current_start': None, 'task': None}
     await update.message.reply_text(
-        f"📚 Quiz: {qd['title']}\n"
-        f"❓ कुल सवाल: {len(qd['questions'])}\n"
-        f"⏱️ हर सवाल का समय: {qd.get('time', 25)} सेकंड\n\n"
-        "शुरू करने के लिए नीचे Ready दबाएँ।",
-        reply_markup=kb
-    )
+        f"🎮 Quiz: {qd['title']}\n❓ {len(qd['questions'])} Questions\n"
+        f"⏳ {qd.get('time',25)} sec har question!\n\n3...2...1... GO! 🔥")
+    await send_next(chat_id, context)
 
-async def send_next_question(chat_id, context):
-    quiz = active_quizzes.get(chat_id)
+async def send_next(chat_id, context):
+    quiz = active.get(chat_id)
     if not quiz:
         return
     if quiz['index'] >= len(quiz['questions']):
-        await send_final_results(chat_id, context, quiz)
-        active_quizzes.pop(chat_id, None)
+        await finish(chat_id, context)
         return
-
     q = quiz['questions'][quiz['index']]
-
-    # Kharab options saaf karo
-    opts = [str(o).strip()[:95] for o in q['options']]
-    if len(opts) != 4 or any(not o for o in opts) or len(set(opts)) != 4:
-        print(f"Bad question skip kiya Q{quiz['index']+1}: {q}")
-        quiz['index'] += 1
-        await send_next_question(chat_id, context)
-        return
-
     quiz['current_correct'] = q['correct']
     quiz['current_start'] = time.time()
-    full_q = str(q['question']).strip()
-
+    opts = [f"{chr(65+i)}) {str(o).strip()}"[:100] for i, o in enumerate(q['options'])]
+    poll_q = f"Q{quiz['index']+1}\n{q['question']}\n"
+    if len(poll_q) > 300:
+        await context.bot.send_message(chat_id, format_question(quiz['index'] + 1, q))
+        poll_q = f"Q{quiz['index']+1}\nUpar wala question padho 👆\n"
     try:
-        if len(full_q) > 250:
-            await context.bot.send_message(chat_id=chat_id, text=f"Q{quiz['index']+1}. {full_q}\n\n👇 Neeche wale Poll me Answer do 👇")
-            poll_q = f"Q{quiz['index']+1}. Upar wala Question padho 👆"
-        else:
-            poll_q = f"Q{quiz['index']+1}. {full_q}"
-
         msg = await context.bot.send_poll(
-            chat_id=chat_id, question=poll_q[:300], options=opts,
-            type='quiz', correct_option_id=q['correct'],
-            is_anonymous=False, open_period=quiz['time']
-        )
+            chat_id=chat_id, question=poll_q, options=opts, type='quiz',
+            correct_option_id=q['correct'], is_anonymous=False, open_period=quiz['time'])
     except Exception as e:
-        print(f"Poll error Q{quiz['index']+1}: {e}")
-        await context.bot.send_message(chat_id, f"⚠️ Q{quiz['index']+1} me error aaya, skip kar raha hu.\nError: {e}")
+        await context.bot.send_message(chat_id, f"⚠️ Q{quiz['index']+1} me error aaya: {e}\nAgla question bhej raha hu.")
         quiz['index'] += 1
-        await send_next_question(chat_id, context)
+        await send_next(chat_id, context)
         return
-
     quiz['poll_id'] = msg.poll.id
     quiz['poll_msg_id'] = msg.message_id
-    current_index = quiz['index']
-    asyncio.create_task(timer_task(context, chat_id, current_index))
+    quiz['task'] = asyncio.create_task(timer(chat_id, context, quiz['time'] + 2))
 
-async def timer_task(context, chat_id, index):
-    quiz = active_quizzes.get(chat_id)
+async def timer(chat_id, context, wait):
+    try:
+        await asyncio.sleep(wait)
+    except asyncio.CancelledError:
+        return
+    quiz = active.get(chat_id)
     if not quiz:
         return
-    await asyncio.sleep(quiz['time'] + 2)
-    quiz = active_quizzes.get(chat_id)
-    if not quiz or quiz['index'] != index:
-        return
-    await safe_stop_poll(context, chat_id, quiz.get('poll_msg_id'))
-    quiz['total_answered'] += 1
+    try:
+        await context.bot.stop_poll(chat_id, quiz['poll_msg_id'])
+    except Exception:
+        pass
     quiz['index'] += 1
-    await send_next_question(chat_id, context)
+    await send_next(chat_id, context)
 
-async def poll_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def poll_answer(update, context):
     ans = update.poll_answer
     user = ans.user
-    for chat_id, quiz in active_quizzes.items():
+    for chat_id, quiz in list(active.items()):
         if quiz.get('poll_id') == ans.poll_id:
-            elapsed = time.time() - quiz.get('current_start', time.time())
+            elapsed = time.time() - (quiz.get('current_start') or time.time())
             quiz['user_time'][user.id] = quiz['user_time'].get(user.id, 0) + elapsed
-            quiz['names'][user.id] = user.first_name or user.username or "Player"
+            quiz['names'][user.id] = ("@" + user.username) if user.username else (user.first_name or "Player")
             if ans.option_ids and ans.option_ids[0] == quiz.get('current_correct'):
                 quiz['scores'][user.id] = quiz['scores'].get(user.id, 0) + 1
+            elif user.id not in quiz['scores']:
+                quiz['scores'][user.id] = 0
             break
-
-async def send_final_results(chat_id, context, quiz):
-    scores = quiz.get('scores', {})
-    names = quiz.get('names', {})
-    user_time = quiz.get('user_time', {})
-    quiz_name = quiz.get('title', 'Quiz')
-    total_q = quiz.get('total_answered', len(quiz.get('questions', [])))
-    if not scores:
-        await context.bot.send_message(chat_id, "Quiz khatam!\n\nKisi ne answer nahi diya.")
+async def finish(chat_id, context):
+    quiz = active.pop(chat_id, None)
+    if not quiz:
         return
-    sorted_scores = sorted(scores.items(), key=lambda x: (x[1], -user_time.get(x[0], 9999)), reverse=True)
-    medals = ["🥇", "🥈", "🥉"]
-    text = f"🏁 The quiz \"{quiz_name}\" has finished!\n\n{total_q} questions answered\n\n"
-    for i, (uid, sc) in enumerate(sorted_scores[:3]):
-        name = names.get(uid, f"Player {i+1}")
-        t = format_time(user_time.get(uid, 0))
-        display = name if name.startswith("#") or " " in name else f"@{name}"
-        text += f"{medals[i]} {display} – {sc} ({t})\n"
-    text += "\n🏆 Congratulations to the winners!"
-    kb = [[InlineKeyboardButton("Share quiz", switch_inline_query=quiz_name)]]
-    await context.bot.send_message(chat_id, text, reply_markup=InlineKeyboardMarkup(kb))
+    if quiz.get('task'):
+        quiz['task'].cancel()
+    answered = min(quiz['index'] + 1, len(quiz['questions']))
+    if quiz['index'] >= len(quiz['questions']):
+        answered = len(quiz['questions'])
+    scores, names, times = quiz['scores'], quiz['names'], quiz['user_time']
+    text = f"🏁 The quiz \"{quiz['title']}\" has finished!\n\n{answered} questions answered\n\n"
+    if scores:
+        ranked = sorted(scores.items(), key=lambda x: (x[1], -times.get(x[0], 9999)), reverse=True)
+        medals = ["🥇", "🥈", "🥉"]
+        for i, (uid, sc) in enumerate(ranked[:10]):
+            mark = medals[i] if i < 3 else f"{i+1}."
+            text += f"{mark} {names.get(uid,'Player')} – {sc} ({format_time(times.get(uid,0))})\n"
+        text += "\n🏆 Congratulations to the winners!"
+    else:
+        text += "Kisi ne answer nahi diya."
+    kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton("Start this quiz", url=f"https://t.me/{BOT_USERNAME}?start=play_{quiz['qid']}")],
+        [InlineKeyboardButton("Start quiz in group", url=f"https://t.me/{BOT_USERNAME}?startgroup=play_{quiz['qid']}")],
+        [InlineKeyboardButton("Share quiz", switch_inline_query=f"play_{quiz['qid']}")],
+        [InlineKeyboardButton("✏️ Edit Quiz", callback_data=f"editquiz_{quiz['qid']}")],
+        [InlineKeyboardButton("📢 Send to channel", callback_data=f"sendch_{quiz['qid']}")],
+    ])
+    await context.bot.send_message(chat_id, text, reply_markup=kb)
 
-async def stop(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def stop(update, context):
     chat_id = update.effective_chat.id
-    if chat_id not in active_quizzes:
+    quiz = active.get(chat_id)
+    if not quiz:
         await update.message.reply_text("Koi quiz chal hi nahi raha!")
         return
-    quiz = active_quizzes.pop(chat_id)
-    await safe_stop_poll(context, chat_id, quiz.get('poll_msg_id'))
-    await send_final_results(chat_id, context, quiz)
-
-async def publish(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    args = context.args
-    if not args:
-        await update.message.reply_text("Likho: /publish 1")
-        return
-    qid = args[0]
-    if qid not in quizzes:
-        try:
-            qid = list(quizzes.keys())[int(qid) - 1]
-        except Exception:
-            await update.message.reply_text("Galat ID! /myquizzes likh ke dekho.")
-            return
-    q = quizzes[qid]
-    await update.message.reply_text(make_publish_text(q), reply_markup=make_publish_kb(qid, q['title']))
+    if quiz.get('task'):
+        quiz['task'].cancel()
+    try:
+        await context.bot.stop_poll(chat_id, quiz['poll_msg_id'])
+    except Exception:
+        pass
+    await finish(chat_id, context)
 
 def main():
-    asyncio.set_event_loop(asyncio.new_event_loop())
     app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("newquiz", newquiz))
-    app.add_handler(CommandHandler("title", title_cmd))
-    app.add_handler(CommandHandler("edit", edit_cmd))
     app.add_handler(CommandHandler("done", done))
     app.add_handler(CommandHandler("myquizzes", myquizzes))
     app.add_handler(CommandHandler("play", play))
     app.add_handler(CommandHandler("stop", stop))
     app.add_handler(CommandHandler("publish", publish))
+    app.add_handler(CommandHandler("edit", edit_cmd))
     app.add_handler(CommandHandler("setchannel", setchannel))
     app.add_handler(CommandHandler("sendchannel", sendchannel))
-
-    app.add_handler(CallbackQueryHandler(answer_callback))
+    app.add_handler(CallbackQueryHandler(callback))
     app.add_handler(PollAnswerHandler(poll_answer))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
     print("Bot Started...")
     app.run_polling()
 
-main()
+if _name_ == "_main_":
+    main()            
