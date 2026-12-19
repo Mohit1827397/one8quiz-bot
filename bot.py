@@ -481,28 +481,54 @@ async def send_next_question(chat_id, context):
         return
     if quiz['index'] >= len(quiz['questions']):
         await send_final_results(chat_id, context, quiz)
-        if chat_id in active_quizzes:
-            del active_quizzes[chat_id]
+        active_quizzes.pop(chat_id, None)
         return
+
     q = quiz['questions'][quiz['index']]
+
+    # Kharab options saaf karo
+    opts = [str(o).strip()[:95] for o in q['options']]
+    if len(opts) != 4 or any(not o for o in opts) or len(set(opts)) != 4:
+        print(f"Bad question skip kiya Q{quiz['index']+1}: {q}")
+        quiz['index'] += 1
+        await send_next_question(chat_id, context)
+        return
+
     quiz['current_correct'] = q['correct']
     quiz['current_start'] = time.time()
-    full_q = q['question']
-    full_opts = q['options']
-    safe_opts = [o[:95] + "..." if len(o) > 95 else o for o in full_opts]
-    if len(full_q) > 250:
-        await context.bot.send_message(chat_id=chat_id, text=f"Q{quiz['index']+1}. {full_q}\n\n👇 Neeche wale Poll me Answer do 👇")
-        poll_q = f"Q{quiz['index']+1}. Upar wala Question padho 👆"
-    else:
-        poll_q = f"Q{quiz['index']+1}. {full_q}"
-    msg = await context.bot.send_poll(chat_id=chat_id, question=poll_q, options=safe_opts, type='quiz', correct_option_id=q['correct'], is_anonymous=False, open_period=quiz['time'])
+    full_q = str(q['question']).strip()
+
+    try:
+        if len(full_q) > 250:
+            await context.bot.send_message(chat_id=chat_id, text=f"Q{quiz['index']+1}. {full_q}\n\n👇 Neeche wale Poll me Answer do 👇")
+            poll_q = f"Q{quiz['index']+1}. Upar wala Question padho 👆"
+        else:
+            poll_q = f"Q{quiz['index']+1}. {full_q}"
+
+        msg = await context.bot.send_poll(
+            chat_id=chat_id, question=poll_q[:300], options=opts,
+            type='quiz', correct_option_id=q['correct'],
+            is_anonymous=False, open_period=quiz['time']
+        )
+    except Exception as e:
+        print(f"Poll error Q{quiz['index']+1}: {e}")
+        await context.bot.send_message(chat_id, f"⚠️ Q{quiz['index']+1} me error aaya, skip kar raha hu.\nError: {e}")
+        quiz['index'] += 1
+        await send_next_question(chat_id, context)
+        return
+
     quiz['poll_id'] = msg.poll.id
     quiz['poll_msg_id'] = msg.message_id
-    context.job_queue.run_once(lambda ctx: next_after_timer(ctx, chat_id), quiz['time'] + 2)
+    current_index = quiz['index']
+    asyncio.create_task(timer_task(context, chat_id, current_index))
 
-async def next_after_timer(context, chat_id):
+async def timer_task(context, chat_id, index):
     quiz = active_quizzes.get(chat_id)
     if not quiz:
+        return
+    await asyncio.sleep(quiz['time'] + 2)
+    quiz = active_quizzes.get(chat_id)
+    if not quiz or quiz['index'] != index:
         return
     await safe_stop_poll(context, chat_id, quiz.get('poll_msg_id'))
     quiz['total_answered'] += 1
@@ -579,6 +605,7 @@ def main():
     app.add_handler(CommandHandler("stop", stop))
     app.add_handler(CommandHandler("publish", publish))
     app.add_handler(CommandHandler("setchannel", setchannel))
+    app.add_handler(CommandHandler("sendchannel", sendchannel))
 
     app.add_handler(CallbackQueryHandler(answer_callback))
     app.add_handler(PollAnswerHandler(poll_answer))
