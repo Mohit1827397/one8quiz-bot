@@ -505,6 +505,7 @@ async def stop(update, context):
     await finish(chat_id, context)
 
 def main():
+    asyncio.set_event_loop(asyncio.new_event_loop())
     app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("newquiz", newquiz))
