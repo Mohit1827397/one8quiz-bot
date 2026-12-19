@@ -68,7 +68,59 @@ def load_quizzes():
 def save_quizzes():
     with open(QUIZ_FILE, 'w', encoding='utf-8') as f:
         json.dump(quizzes, f, ensure_ascii=False, indent=2)
+import base64, urllib.request, urllib.error
+GH_TOKEN = os.environ.get("GITHUB_TOKEN", "")
+GH_API = "https://api.github.com/repos/Mohit1827397/one8quiz-bot"
 
+def gh_req(method, path, data=None):
+    req = urllib.request.Request(GH_API + path, method=method,
+        data=json.dumps(data).encode() if data else None,
+        headers={"Authorization": "Bearer " + GH_TOKEN,
+                 "Accept": "application/vnd.github+json",
+                 "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+
+def gh_branch():
+    if gh_req("GET", "/git/ref/heads/backup"):
+        return
+    main = gh_req("GET", "/git/ref/heads/main")
+    gh_req("POST", "/git/refs", {"ref": "refs/heads/backup",
+           "sha": main["object"]["sha"]})
+
+def gh_download():
+    try:
+        gh_branch()
+        f = gh_req("GET", "/contents/quizzes.json?ref=backup")
+        if f:
+            with open(QUIZ_FILE, "wb") as fh:
+                fh.write(base64.b64decode(f["content"]))
+            print("GitHub se quiz load ho gaya")
+    except Exception as e:
+        print("GitHub load fail:", e)
+
+gh_download()
+
+def save_quizzes():
+    with open(QUIZ_FILE, "w", encoding="utf-8") as f:
+        json.dump(quizzes, f, ensure_ascii=False, indent=2)
+    try:
+        gh_branch()
+        f = gh_req("GET", "/contents/quizzes.json?ref=backup")
+        data = {"message": "quiz backup", "branch": "backup",
+                "content": base64.b64encode(json.dumps(
+                    quizzes, ensure_ascii=False, indent=2).encode()).decode()}
+        if f:
+            data["sha"] = f["sha"]
+        gh_req("PUT", "/contents/quizzes.json", data)
+        print("GitHub backup ho gaya")
+    except Exception as e:
+        print("GitHub save fail:", e)
 quizzes = load_quizzes()
 user_state = {}
 active = {}
