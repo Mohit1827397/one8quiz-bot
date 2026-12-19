@@ -560,12 +560,19 @@ async def finish(chat_id, context):
     else:
         text += "Kisi ne answer nahi diya."
     kb = InlineKeyboardMarkup([
-        [InlineKeyboardButton("Start this quiz", url=f"https://t.me/{BOT_USERNAME}?start=play_{quiz['qid']}")],
-        [InlineKeyboardButton("Start quiz in group", url=f"https://t.me/{BOT_USERNAME}?startgroup=play_{quiz['qid']}")],
+       
         [InlineKeyboardButton("Share quiz", switch_inline_query=f"play_{quiz['qid']}")],
-        [InlineKeyboardButton("✏️ Edit quiz", callback_data=f"editquiz_{quiz['qid']}")],
-        [InlineKeyboardButton("📢 Send to channel", callback_data=f"sendch_{quiz['qid']}")],
+        
+        
     ])
+    if chat_id > 0:
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("Start this quiz", url=f"https://t.me/{BOT_USERNAME}?start=play_{quiz['id']}")],
+            [InlineKeyboardButton("Start quiz in group", url=f"https://t.me/{BOT_USERNAME}?start=group_play_{quiz['id']}")],
+            [InlineKeyboardButton("Share quiz", switch_inline_query=f"play {quiz['id']}")],
+            [InlineKeyboardButton("✏️ Edit quiz", callback_data=f"editquiz_{quiz['id']}")],
+            [InlineKeyboardButton("📢 Send to channel", callback_data=f"sendch_{quiz['id']}")],
+        ])
     await context.bot.send_message(chat_id, text, reply_markup=kb)
 async def stop(update, context):
     chat_id = update.effective_chat.id
