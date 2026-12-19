@@ -344,7 +344,7 @@ async def callback(update, context):
             "Kaun sa question theek karna hai? Number bhejo, jaise 50")
         return
 if data.startswith("editans_"):
-    , qid, idx, opt = data.split('')
+    x, qid, idx, opt = data.split('_')
     idx, opt = int(idx), int(opt)
     quizzes[qid]['questions'][idx]['correct'] = opt
     user_state.pop(uid, None)
