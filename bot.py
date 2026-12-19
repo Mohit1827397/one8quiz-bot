@@ -313,7 +313,7 @@ async def callback(update, context):
         except Exception as e:
             await query.message.reply_text(f"Channel pe nahi gaya. Bot ko channel me admin banaya hai?\nError: {e}")
         return
-  async def myquizzes(update, context):
+async def myquizzes(update, context):
     if not quizzes:
         await update.message.reply_text("Koi quiz nahi hai! /newquiz likho.")
         return
