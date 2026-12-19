@@ -293,15 +293,7 @@ async def callback(update, context):
         quiz = active.get(chat_id)
         if not quiz or quiz.get('started'):
             return
-        if data.startswith("ready_"):
-            quiz['ready'][uid] = query.from_user.first_name
-            names = "\n".join(f"✅ {n}" for n in quiz['ready'].values())
-            kb = InlineKeyboardMarkup([[InlineKeyboardButton("✋ I am Ready", callback_data=f"ready_{chat_id}")], [InlineKeyboardButton("▶️ Start Quiz", callback_data=f"startquiz_{chat_id}")]])
-            try:
-                await query.edit_message_text(f"🎯 Quiz: {quiz['title']}\n❓ {len(quiz['questions'])} Questions\n\nReady ({len(quiz['ready'])}):\n{names}\n\nSab ready ho jaye to Start Quiz dabao!", reply_markup=kb)
-            except Exception:
-                pass
-            return
+        
         quiz['started'] = True
         try:
             await query.edit_message_text(f"🎯 {quiz['title']}\n▶️ Quiz shuru ho raha hai... 3...2...1... GO!")
@@ -479,8 +471,8 @@ async def play(update, context):
                        'time': qd.get('time', 25), 'index': 0, 'scores': {}, 'names': {},
                        'user_time': {}, 'poll_id': None, 'poll_msg_id': None,
                        'current_correct': None, 'current_start': None, 'task': None, 'ready': {}, 'started': False}
-    kb = InlineKeyboardMarkup([[InlineKeyboardButton("✋ I am Ready", callback_data=f"ready_{chat_id}")], [InlineKeyboardButton("▶️ Start Quiz", callback_data=f"startquiz_{chat_id}")]])
-    await update.message.reply_text(f"🎯 Quiz: {qd['title']}\n❓ {len(qd['questions'])} Questions\n⏱️ {qd.get('time',25)} sec har question\n\nReady ho to I am Ready dabao!", reply_markup=kb)
+    kb = InlineKeyboardMarkup([[InlineKeyboardButton("I am ready!", callback_data=f"ready_{chat_id}")]])
+    await update.message.reply_text(f"🎲 Get ready for the quiz '{qd['title']}'\n\n🖋️ {len(qd['questions'])} question{'s' if len(qd['questions'])!=1 else ''}\n⏱️ {qd.get('time',10)} seconds per question\n📰 Votes are visible to the quiz owner\n\n🏁 Press the button below when you are ready.\nSend /stop to stop it.", reply_markup=kb)
 
 async def send_next(chat_id, context):
     quiz = active.get(chat_id)
