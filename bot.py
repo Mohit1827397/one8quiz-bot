@@ -377,7 +377,11 @@ async def callback(update, context):
             await query.message.reply_text("Pehle channel set karo: /setchannel @tumhara_channel")
             return
         try:
-            await send_card(context.bot, channel, qid)
+            ch_kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("Start this quiz", url=f"https://t.me/{BOT_USERNAME}?start=play_{qid}")],
+            [InlineKeyboardButton("Start quiz in group", url=f"https://t.me/{BOT_USERNAME}?start=group_play_{qid}")],
+        ])
+        await context.bot.send_message(channel, card_text(qid), reply_markup=ch_kb)
             await query.message.reply_text("📢 Card channel pe bhej diya!")
         except Exception as e:
             await query.message.reply_text(f"Channel pe nahi gaya. Bot ko channel me admin banaya hai?\nError: {e}")
