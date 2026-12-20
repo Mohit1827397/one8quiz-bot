@@ -378,9 +378,20 @@ async def callback(update, context):
             return
         try:
             ch_kb = InlineKeyboardMarkup([
-            [InlineKeyboardButton("Start this quiz", url=f"https://t.me/{BOT_USERNAME}?start=play_{qid}")],
-            [InlineKeyboardButton("Start quiz in group", url=f"https://t.me/{BOT_USERNAME}?start=group_play_{qid}")],
+            [InlineKeyboardButton(
+                "Start this quiz",
+                url=f"https://t.me/{BOT_USERNAME}?start=play_{qid}"
+            )],
+            [InlineKeyboardButton(
+                "Start quiz in group",
+                url=f"https://t.me/{BOT_USERNAME}?startgroup=play_{qid}"
+            )],
+            [InlineKeyboardButton(
+                "Share quiz",
+                url=f"https://t.me/share/url?url=https://t.me/{BOT_USERNAME}%3Fstart%3Dplay_{qid}"
+            )]
         ])
+            
             await context.bot.send_message(channel, card_text(qid), reply_markup=ch_kb)
             await query.message.reply_text("📢 Card channel pe bhej diya!")
         except Exception as e:
