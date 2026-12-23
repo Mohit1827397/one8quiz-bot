@@ -498,10 +498,10 @@ async def send_next(chat_id, context):
     quiz['current_correct'] = q['correct']
     quiz['current_start'] = time.time()
     opts = [f"{chr(65+i)}) {str(o).strip()}"[:100] for i, o in enumerate(q['options'])]
-    poll_q = f"Q{quiz['index']+1}\n{q['question']}\n"
+    poll_q = f"Q{quiz['index']+1}/{len(quiz['questions'])}\n{q['question']}\n"
     if len(poll_q) > 300:
         await context.bot.send_message(chat_id, format_question(quiz['index'] + 1, q))
-        poll_q = f"Q{quiz['index']+1}\nUpar wala question padho 👆\n"
+        poll_q = f"Q{quiz['index']+1}/{len(quiz['questions'])}\nUpar wala question padho 👆\n"
     try:
         msg = await context.bot.send_poll(
             chat_id=chat_id, question=poll_q, options=opts, type='quiz',
