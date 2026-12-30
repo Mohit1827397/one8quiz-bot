@@ -7,6 +7,8 @@ TOKEN = os.environ.get("BOT_TOKEN")
 QUIZ_FILE = os.environ.get("QUIZ_FILE", "quizzes.json")
 CHANNEL_FILE = os.environ.get("CHANNEL_FILE", "channel.txt")
 BOT_USERNAME = os.environ.get("BOT_USERNAME", "One8QuizMasterBot")
+USERS_FILE = os.environ.get("USERS_FILE", "users.json")
+ADMIN_ID = os.environ.get("ADMIN_ID", "").strip()
 
 app_flask = Flask("bot")
 @app_flask.route('/')
@@ -125,6 +127,57 @@ quizzes = load_quizzes()
 user_state = {}
 active = {}
 
+# Separate user registry: quiz data in quizzes.json is never modified here.
+def load_users():
+    try:
+        remote = gh_req("GET", "/contents/users.json?ref=backup")
+        if remote and remote.get("content"):
+            data = json.loads(base64.b64decode(remote["content"]).decode("utf-8"))
+            if isinstance(data, dict):
+                with open(USERS_FILE, "w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+                return data
+    except Exception as e:
+        print("GitHub users load fail:", e)
+    try:
+        with open(USERS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+users = load_users()
+
+def save_users():
+    try:
+        with open(USERS_FILE, "w", encoding="utf-8") as f:
+            json.dump(users, f, ensure_ascii=False, indent=2)
+        gh_branch()
+        remote = gh_req("GET", "/contents/users.json?ref=backup")
+        data = {"message": "user registry backup", "branch": "backup",
+                "content": base64.b64encode(json.dumps(
+                    users, ensure_ascii=False, indent=2).encode("utf-8")).decode()}
+        if remote:
+            data["sha"] = remote["sha"]
+        gh_req("PUT", "/contents/users.json", data)
+        print("GitHub users backup ho gaya")
+    except Exception as e:
+        print("GitHub users save fail:", e)
+
+def track_user(user):
+    if not user:
+        return
+    uid = str(user.id)
+    now = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
+    record = users.get(uid, {})
+    record.update({"id": user.id,
+                   "name": " ".join(x for x in [user.first_name, user.last_name] if x),
+                   "username": user.username or "",
+                   "last_seen": now})
+    record.setdefault("first_seen", now)
+    users[uid] = record
+    save_users()
+
 def get_channel():
     if os.environ.get("CHANNEL_ID"):
         return os.environ["CHANNEL_ID"]
@@ -171,6 +224,7 @@ def resolve_id(text):
         return None
 
 async def start(update, context):
+    track_user(update.effective_user)
     if context.args and context.args[0].startswith("play_"):
         context.args = [context.args[0][5:]]
         await play(update, context)
@@ -179,6 +233,25 @@ async def start(update, context):
         "Namaste! 🙏\n\n/newquiz - Naya quiz banao\n/myquizzes - Mere quizzes\n"
         "/play <ID> - Quiz khelo\n/stop - Quiz roko + Final Result\n"
         "/publish <number> - Card bhejo\n/setchannel @channel - Channel set karo")
+
+async def myid(update, context):
+    await update.message.reply_text(f"Your Telegram ID: {update.effective_user.id}")
+
+async def users_cmd(update, context):
+    if not ADMIN_ID or str(update.effective_user.id) != ADMIN_ID:
+        await update.message.reply_text("⛔ यह कमांड केवल Admin के लिए है।")
+        return
+    if not users:
+        await update.message.reply_text("अभी तक किसी यूज़र ने /start नहीं किया है।")
+        return
+    lines = [f"👥 Total Bot Users: {len(users)}", ""]
+    for n, (uid, data) in enumerate(sorted(users.items(), key=lambda x: x[1].get("last_seen", ""), reverse=True), 1):
+        name = data.get("name") or "Name not available"
+        username = f"@{data['username']}" if data.get("username") else "No username"
+        lines.append(f"{n}. {name} ({username})\nID: {uid}\nLast active: {data.get('last_seen', 'Unknown')}\n")
+    message = "\n".join(lines)
+    for start_index in range(0, len(message), 3500):
+        await update.message.reply_text(message[start_index:start_index + 3500])
 
 async def newquiz(update, context):
     uid = update.effective_user.id
@@ -597,6 +670,8 @@ def main():
     asyncio.set_event_loop(asyncio.new_event_loop())
     app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("myid", myid))
+    app.add_handler(CommandHandler("users", users_cmd))
     app.add_handler(CommandHandler("newquiz", newquiz))
     app.add_handler(CommandHandler("done", done))
     app.add_handler(CommandHandler("myquizzes", myquizzes))
