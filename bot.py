@@ -562,14 +562,23 @@ async def play(update, context):
     await update.message.reply_text(f"🎲 Get ready for the quiz '{qd['title']}'\n\n🖋️ {len(qd['questions'])} question{'s' if len(qd['questions'])!=1 else ''}\n⏱️ {qd.get('time',10)} seconds per question\n📰 Votes are visible to the quiz owner\n\n🏁 Press the button below when you are ready.\nSend /stop to stop it.", reply_markup=kb)
 
 async def send_channel_promo(chat_id, context):
-    """Send one channel promo; failures must never stop the quiz."""
+    """Send a polished channel promo; failures must never stop the quiz."""
     try:
         kb = InlineKeyboardMarkup([
-            [InlineKeyboardButton("📢 Join GYAN YODDHA", url=CHANNEL_LINK)]
+            [InlineKeyboardButton("📢 VIEW CHANNEL", url=CHANNEL_LINK)]
         ])
+        promo_text = (
+            "🎓 GYAN YODDHA | DAILY QUIZ\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            "📚 Daily study material & important MCQs\n"
+            "🧠 Practice • Revise • Improve\n"
+            "🚀 Stay prepared for your next exam!\n\n"
+            "Join our learning community 👇\n"
+            + CHANNEL_LINK
+        )
         await context.bot.send_message(
             chat_id,
-            "📚 Daily study material aur naye quizzes ke liye GYAN YODDHA channel join karein!",
+            promo_text,
             reply_markup=kb
         )
     except Exception as e:
