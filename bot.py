@@ -7,6 +7,7 @@ TOKEN = os.environ.get("BOT_TOKEN")
 QUIZ_FILE = os.environ.get("QUIZ_FILE", "quizzes.json")
 CHANNEL_FILE = os.environ.get("CHANNEL_FILE", "channel.txt")
 BOT_USERNAME = os.environ.get("BOT_USERNAME", "One8QuizMasterBot")
+CHANNEL_LINK = os.environ.get("CHANNEL_LINK", "https://t.me/GyanYoddhaquiz")
 USERS_FILE = os.environ.get("USERS_FILE", "users.json")
 ADMIN_ID = os.environ.get("ADMIN_ID", "").strip()
 
@@ -560,12 +561,29 @@ async def play(update, context):
     kb = InlineKeyboardMarkup([[InlineKeyboardButton("I am ready!", callback_data=f"ready_{chat_id}")]])
     await update.message.reply_text(f"🎲 Get ready for the quiz '{qd['title']}'\n\n🖋️ {len(qd['questions'])} question{'s' if len(qd['questions'])!=1 else ''}\n⏱️ {qd.get('time',10)} seconds per question\n📰 Votes are visible to the quiz owner\n\n🏁 Press the button below when you are ready.\nSend /stop to stop it.", reply_markup=kb)
 
+async def send_channel_promo(chat_id, context):
+    """Send one channel promo; failures must never stop the quiz."""
+    try:
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("📢 Join GYAN YODDHA", url=CHANNEL_LINK)]
+        ])
+        await context.bot.send_message(
+            chat_id,
+            "📚 Daily study material aur naye quizzes ke liye GYAN YODDHA channel join karein!",
+            reply_markup=kb
+        )
+    except Exception as e:
+        print("Channel promo send fail:", e)
+
 async def send_next(chat_id, context):
     quiz = active.get(chat_id)
     if not quiz:
         return
     if quiz['index'] >= len(quiz['questions']):
+        total_questions = len(quiz['questions'])
         await finish(chat_id, context)
+        if total_questions > 0 and total_questions % 25 == 0:
+            await send_channel_promo(chat_id, context)
         return
     q = quiz['questions'][quiz['index']]
     quiz['current_correct'] = q['correct']
@@ -601,6 +619,9 @@ async def timer(chat_id, context, wait):
     except Exception:
         pass
     quiz['index'] += 1
+    total_questions = len(quiz['questions'])
+    if quiz['index'] > 0 and quiz['index'] % 25 == 0 and quiz['index'] < total_questions:
+        await send_channel_promo(chat_id, context)
     await send_next(chat_id, context)
 
 async def poll_answer(update, context):
