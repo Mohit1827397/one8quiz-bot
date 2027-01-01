@@ -8932,7 +8932,7 @@
           "1/f = 1/u - 1/v",
           "f = v - u"
         ],
-        "correct": 0
+        "correct": 1
       },
       {
         "question": "दर्पण का सूत्र (Mirror Formula) है—",
