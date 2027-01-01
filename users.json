@@ -24,7 +24,20 @@
     "name": "Mohit",
     "username": "Bihari_Babu_108",
     "last_seen": "2027-01-01 11:24:02 UTC",
-    "first_seen": "2026-12-30 14:27:07 UTC"
+    "first_seen": "2026-12-30 14:27:07 UTC",
+    "stats": {
+      "quizzes_played": 1,
+      "questions_answered": 33,
+      "correct_answers": 20,
+      "history": [
+        {
+          "title": "NCERT book 12th physics 1: किरण प्रकाशिकी एवं प्रकाशिक यंत्र (Ray Optics & Optic",
+          "answered": 33,
+          "correct": 20,
+          "date": "2027-01-01"
+        }
+      ]
+    }
   },
   "8643479266": {
     "id": 8643479266,
