@@ -4,7 +4,20 @@
     "name": "___Fearless⚡__",
     "username": "Mr_Mohit_2k06",
     "last_seen": "2027-01-01 06:44:34 UTC",
-    "first_seen": "2026-12-30 14:25:19 UTC"
+    "first_seen": "2026-12-30 14:25:19 UTC",
+    "stats": {
+      "quizzes_played": 1,
+      "questions_answered": 19,
+      "correct_answers": 12,
+      "history": [
+        {
+          "title": "☘️☘️⚡Lusent Biology chapter 8. पादप आनुवंशिकी (Plant Genetics)⚡☘️⚡",
+          "answered": 19,
+          "correct": 12,
+          "date": "2027-01-01"
+        }
+      ]
+    }
   },
   "8595619243": {
     "id": 8595619243,
@@ -19,5 +32,23 @@
     "username": "",
     "last_seen": "2027-01-01 01:40:19 UTC",
     "first_seen": "2027-01-01 01:34:35 UTC"
+  },
+  "7402456806": {
+    "id": 7402456806,
+    "name": "@Susmitaraj10",
+    "username": "",
+    "stats": {
+      "quizzes_played": 1,
+      "questions_answered": 6,
+      "correct_answers": 1,
+      "history": [
+        {
+          "title": "☘️☘️⚡Lusent Biology chapter 8. पादप आनुवंशिकी (Plant Genetics)⚡☘️⚡",
+          "answered": 6,
+          "correct": 1,
+          "date": "2027-01-01"
+        }
+      ]
+    }
   }
 }
