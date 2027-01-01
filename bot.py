@@ -254,6 +254,37 @@ async def users_cmd(update, context):
     for start_index in range(0, len(message), 3500):
         await update.message.reply_text(message[start_index:start_index + 3500])
 
+
+async def dashboard(update, context):
+    user = update.effective_user
+    if not user:
+        return
+    record = users.get(str(user.id), {})
+    stats = record.get("stats", {})
+    played = int(stats.get("quizzes_played", 0))
+    answered = int(stats.get("questions_answered", 0))
+    correct = int(stats.get("correct_answers", 0))
+    accuracy = (correct / answered * 100) if answered else 0
+    history = stats.get("history", [])[-5:]
+    lines = [
+        "🎓 ONE8 QUIZ MASTER | STUDENT DASHBOARD",
+        "━━━━━━━━━━━━━━━━━━━━",
+        f"👤 {user.full_name}",
+        "",
+        f"🎯 Quizzes completed: {played}",
+        f"📝 Questions answered: {answered}",
+        f"✅ Correct answers: {correct}",
+        f"📊 Accuracy: {accuracy:.1f}%",
+        "",
+        "🕘 RECENT QUIZ HISTORY"
+    ]
+    if history:
+        for item in reversed(history):
+            lines.append(f"• {item.get('title', 'Quiz')}: {item.get('correct', 0)}/{item.get('answered', 0)} correct")
+    else:
+        lines.append("Abhi koi completed quiz history nahi hai. Quiz khelna shuru karein!")
+    await update.message.reply_text("\n".join(lines))
+
 async def newquiz(update, context):
     uid = update.effective_user.id
     user_state[uid] = {'step': 'title', 'title': 'Mera Quiz', 'questions': []}
@@ -557,7 +588,7 @@ async def play(update, context):
     active[chat_id] = {'qid': qid, 'title': qd['title'], 'questions': qd['questions'],
                        'time': qd.get('time', 25), 'index': 0, 'scores': {}, 'names': {},
                        'user_time': {}, 'poll_id': None, 'poll_msg_id': None,
-                       'current_correct': None, 'current_start': None, 'task': None, 'ready': {}, 'started': False}
+                       'current_correct': None, 'current_start': None, 'task': None, 'ready': {}, 'started': False, 'answered_counts': {}, 'counted_users': set()}
     kb = InlineKeyboardMarkup([[InlineKeyboardButton("I am ready!", callback_data=f"ready_{chat_id}")]])
     await update.message.reply_text(f"🎲 Get ready for the quiz '{qd['title']}'\n\n🖋️ {len(qd['questions'])} question{'s' if len(qd['questions'])!=1 else ''}\n⏱️ {qd.get('time',10)} seconds per question\n📰 Votes are visible to the quiz owner\n\n🏁 Press the button below when you are ready.\nSend /stop to stop it.", reply_markup=kb)
 
@@ -613,6 +644,7 @@ async def send_next(chat_id, context):
         return
     quiz['poll_id'] = msg.poll.id
     quiz['poll_msg_id'] = msg.message_id
+    quiz.setdefault('counted_users', set()).clear()
     quiz['task'] = asyncio.create_task(timer(chat_id, context, quiz['time'] + 2))
 
 async def timer(chat_id, context, wait):
@@ -641,6 +673,10 @@ async def poll_answer(update, context):
             elapsed = time.time() - (quiz.get('current_start') or time.time())
             quiz['user_time'][user.id] = quiz['user_time'].get(user.id, 0) + elapsed
             quiz['names'][user.id] = ("@" + user.username) if user.username else (user.first_name or "Player")
+            counted = quiz.setdefault('counted_users', set())
+            if user.id not in counted:
+                quiz.setdefault('answered_counts', {})[user.id] = quiz.setdefault('answered_counts', {}).get(user.id, 0) + 1
+                counted.add(user.id)
             if ans.option_ids and ans.option_ids[0] == quiz.get('current_correct'):
                 quiz['scores'][user.id] = quiz['scores'].get(user.id, 0) + 1
             elif user.id not in quiz['scores']:
@@ -657,6 +693,23 @@ async def finish(chat_id, context):
     if quiz['index'] >= len(quiz['questions']):
         answered = len(quiz['questions'])
     scores, names, times = quiz['scores'], quiz['names'], quiz['user_time']
+    try:
+        for uid, questions_answered in quiz.get('answered_counts', {}).items():
+            key = str(uid)
+            record = users.setdefault(key, {"id": uid, "name": names.get(uid, "Student"), "username": ""})
+            stats = record.setdefault("stats", {"quizzes_played": 0, "questions_answered": 0, "correct_answers": 0, "history": []})
+            correct = int(scores.get(uid, 0))
+            stats["quizzes_played"] = int(stats.get("quizzes_played", 0)) + 1
+            stats["questions_answered"] = int(stats.get("questions_answered", 0)) + int(questions_answered)
+            stats["correct_answers"] = int(stats.get("correct_answers", 0)) + correct
+            history = stats.setdefault("history", [])
+            history.append({"title": quiz.get("title", "Quiz"), "answered": int(questions_answered), "correct": correct,
+                            "date": time.strftime("%Y-%m-%d", time.gmtime())})
+            del history[:-10]
+        if quiz.get('answered_counts'):
+            save_users()
+    except Exception as e:
+        print("Student stats save fail:", e)
     text = f"🏁 The quiz \"{quiz['title']}\" has finished!\n\n{answered} questions answered\n\n"
     if scores:
         ranked = sorted(scores.items(), key=lambda x: (x[1], -times.get(x[0], 9999)), reverse=True)
@@ -702,6 +755,7 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("myid", myid))
     app.add_handler(CommandHandler("users", users_cmd))
+    app.add_handler(CommandHandler("dashboard", dashboard))
     app.add_handler(CommandHandler("newquiz", newquiz))
     app.add_handler(CommandHandler("done", done))
     app.add_handler(CommandHandler("myquizzes", myquizzes))
