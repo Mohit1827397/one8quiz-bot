@@ -10637,7 +10637,7 @@
           "NAND और NOR",
           "OR और NOT"
         ],
-        "correct": 3
+        "correct": 2
       },
       {
         "question": "किसी गेट का निर्गत (Output) 1 तभी होता है जब उसके सभी निवेश (Inputs) 1 हों। वह गेट है—",
