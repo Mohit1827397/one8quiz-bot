@@ -6,9 +6,9 @@
     "last_seen": "2027-01-02 16:41:37 UTC",
     "first_seen": "2026-12-30 14:25:19 UTC",
     "stats": {
-      "quizzes_played": 4,
-      "questions_answered": 103,
-      "correct_answers": 82,
+      "quizzes_played": 5,
+      "questions_answered": 135,
+      "correct_answers": 108,
       "history": [
         {
           "title": "☘️☘️⚡Lusent Biology chapter 8. पादप आनुवंशिकी (Plant Genetics)⚡☘️⚡",
@@ -33,8 +33,30 @@
           "answered": 17,
           "correct": 14,
           "date": "2027-01-02"
+        },
+        {
+          "title": "NCERT book 12th physics 1: किरण प्रकाशिकी एवं प्रकाशिक यंत्र (Ray Optics & Optic",
+          "answered": 32,
+          "correct": 26,
+          "date": "2027-01-02"
         }
       ]
+    },
+    "leaderboard_periods": {
+      "weekly": {
+        "2026-W53": {
+          "quizzes_played": 1,
+          "questions_answered": 32,
+          "correct_answers": 26
+        }
+      },
+      "monthly": {
+        "2027-01": {
+          "quizzes_played": 1,
+          "questions_answered": 32,
+          "correct_answers": 26
+        }
+      }
     }
   },
   "8595619243": {
@@ -82,20 +104,42 @@
     "name": "Susmita",
     "username": "Susmitaraj10",
     "stats": {
-      "quizzes_played": 1,
-      "questions_answered": 6,
-      "correct_answers": 1,
+      "quizzes_played": 2,
+      "questions_answered": 23,
+      "correct_answers": 15,
       "history": [
         {
           "title": "☘️☘️⚡Lusent Biology chapter 8. पादप आनुवंशिकी (Plant Genetics)⚡☘️⚡",
           "answered": 6,
           "correct": 1,
           "date": "2027-01-01"
+        },
+        {
+          "title": "NCERT book 12th physics 1: किरण प्रकाशिकी एवं प्रकाशिक यंत्र (Ray Optics & Optic",
+          "answered": 17,
+          "correct": 14,
+          "date": "2027-01-02"
         }
       ]
     },
     "last_seen": "2027-01-02 16:36:07 UTC",
-    "first_seen": "2027-01-02 16:36:07 UTC"
+    "first_seen": "2027-01-02 16:36:07 UTC",
+    "leaderboard_periods": {
+      "weekly": {
+        "2026-W53": {
+          "quizzes_played": 1,
+          "questions_answered": 17,
+          "correct_answers": 14
+        }
+      },
+      "monthly": {
+        "2027-01": {
+          "quizzes_played": 1,
+          "questions_answered": 17,
+          "correct_answers": 14
+        }
+      }
+    }
   },
   "1272137397": {
     "id": 1272137397,
