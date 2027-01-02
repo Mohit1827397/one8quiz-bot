@@ -6,9 +6,9 @@
     "last_seen": "2027-01-02 11:31:31 UTC",
     "first_seen": "2026-12-30 14:25:19 UTC",
     "stats": {
-      "quizzes_played": 3,
-      "questions_answered": 86,
-      "correct_answers": 68,
+      "quizzes_played": 4,
+      "questions_answered": 103,
+      "correct_answers": 82,
       "history": [
         {
           "title": "☘️☘️⚡Lusent Biology chapter 8. पादप आनुवंशिकी (Plant Genetics)⚡☘️⚡",
@@ -26,6 +26,12 @@
           "title": "NCERT book 12th physics 1: किरण प्रकाशिकी एवं प्रकाशिक यंत्र (Ray Optics & Optic",
           "answered": 34,
           "correct": 26,
+          "date": "2027-01-02"
+        },
+        {
+          "title": "☘️☘️⚡Lusent Biology chapter 8. पादप आनुवंशिकी (Plant Genetics)⚡☘️⚡",
+          "answered": 17,
+          "correct": 14,
           "date": "2027-01-02"
         }
       ]
