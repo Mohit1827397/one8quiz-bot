@@ -1,4 +1,5 @@
 import os, json, time, threading, random, re, asyncio
+from datetime import datetime, timedelta, timezone
 from flask import Flask
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, CallbackQueryHandler, PollAnswerHandler, ContextTypes, filters
@@ -284,6 +285,98 @@ async def dashboard(update, context):
     else:
         lines.append("Abhi koi completed quiz history nahi hai. Quiz khelna shuru karein!")
     await update.message.reply_text("\n".join(lines))
+
+
+# Global leaderboard: students are ranked across every chat where this bot runs.
+IST = timezone(timedelta(hours=5, minutes=30))
+
+def leaderboard_period_keys(now=None):
+    now = now or datetime.now(IST)
+    iso = now.isocalendar()
+    return f"{iso.year}-W{iso.week:02d}", now.strftime("%Y-%m")
+
+def leaderboard_keyboard():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🏆 All-Time Champion", callback_data="lb_all")],
+        [InlineKeyboardButton("🗓️ Monthly Top 3", callback_data="lb_month")],
+        [InlineKeyboardButton("📅 Weekly Top 10", callback_data="lb_week")],
+    ])
+
+def leaderboard_rows(mode):
+    week_key, month_key = leaderboard_period_keys()
+    rows = []
+    limit = 1 if mode == "all" else (10 if mode == "week" else 3)
+    for uid, record in users.items():
+        stats = record.get("stats", {})
+        if mode == "all":
+            data = stats
+        else:
+            periods = record.get("leaderboard_periods", {})
+            data = (periods.get("weekly", {}).get(week_key, {}) if mode == "week"
+                    else periods.get("monthly", {}).get(month_key, {}))
+        answered = int(data.get("questions_answered", 0) or 0)
+        correct = int(data.get("correct_answers", 0) or 0)
+        played = int(data.get("quizzes_played", 0) or 0)
+        if answered <= 0 and played <= 0:
+            continue
+        accuracy = (correct / answered * 100) if answered else 0.0
+        rows.append({"uid": int(record.get("id", uid)),
+                     "name": record.get("name") or "Student",
+                     "username": record.get("username") or "",
+                     "played": played, "answered": answered,
+                     "correct": correct, "accuracy": accuracy})
+    rows.sort(key=lambda x: (x["correct"], x["accuracy"], x["played"]), reverse=True)
+    return rows[:limit]
+
+async def send_leaderboard(update, context, mode="week", edit=False):
+    labels = {"all": "🏆 ALL-TIME CHAMPION",
+              "month": "🗓️ MONTHLY LEADERBOARD | TOP 3",
+              "week": "📅 WEEKLY LEADERBOARD | TOP 10"}
+    heading = labels.get(mode, labels["week"])
+    rows = leaderboard_rows(mode)
+    if not rows:
+        body = f"🎓 ONE8 QUIZ MASTER\n{heading}\n\nAbhi is period mein koi completed quiz record nahi hai."
+    else:
+        medals = ["🥇", "🥈", "🥉"]
+        lines = ["🎓 ONE8 QUIZ MASTER", heading, "━━━━━━━━━━━━━━━━━━━━"]
+        for i, item in enumerate(rows):
+            rank = medals[i] if i < 3 else f"{i+1}."
+            username = f"@{item['username']}" if item["username"] else "Username unavailable"
+            lines.append(
+                f"{rank} {item['name']}\n"
+                f"   {username} | ID: {item['uid']}\n"
+                f"   ✅ Correct: {item['correct']} | 🎯 Quizzes: {item['played']}\n"
+                f"   📊 Accuracy: {item['accuracy']:.1f}%"
+            )
+        lines.append("\nRanking: Correct answers → Accuracy → Quizzes completed")
+        body = "\n\n".join(lines)
+    if edit and update.callback_query:
+        await update.callback_query.edit_message_text(body, reply_markup=leaderboard_keyboard())
+    else:
+        await update.effective_message.reply_text(body, reply_markup=leaderboard_keyboard())
+    # Telegram may restrict access to some profile photos; never block the leaderboard.
+    for i, item in enumerate(rows):
+        try:
+            photos = await context.bot.get_user_profile_photos(user_id=item["uid"], limit=1)
+            if photos.total_count and photos.photos:
+                photo = photos.photos[0][-1].file_id
+                rank = ["🥇", "🥈", "🥉"][i] if i < 3 else f"#{i+1}"
+                username = f"@{item['username']}" if item["username"] else "Username unavailable"
+                caption = (f"{rank} {item['name']}\n{username}\nTelegram ID: {item['uid']}\n"
+                           f"Correct: {item['correct']} | Quizzes: {item['played']} | Accuracy: {item['accuracy']:.1f}%")
+                await context.bot.send_photo(chat_id=update.effective_chat.id, photo=photo, caption=caption)
+        except Exception as e:
+            print("Leaderboard profile photo unavailable:", e)
+
+async def leaderboard(update, context):
+    await send_leaderboard(update, context, "week")
+
+async def leaderboard_callback(update, context):
+    query = update.callback_query
+    await query.answer()
+    mode = query.data.removeprefix("lb_")
+    if mode in ("all", "month", "week"):
+        await send_leaderboard(update, context, mode, edit=True)
 
 async def newquiz(update, context):
     uid = update.effective_user.id
@@ -588,7 +681,7 @@ async def play(update, context):
     active[chat_id] = {'qid': qid, 'title': qd['title'], 'questions': qd['questions'],
                        'time': qd.get('time', 25), 'index': 0, 'scores': {}, 'names': {},
                        'user_time': {}, 'poll_id': None, 'poll_msg_id': None,
-                       'current_correct': None, 'current_start': None, 'task': None, 'ready': {}, 'started': False, 'answered_counts': {}, 'counted_users': set()}
+                       'current_correct': None, 'current_start': None, 'task': None, 'ready': {}, 'started': False, 'answered_counts': {}, 'counted_users': set(), 'usernames': {}}
     kb = InlineKeyboardMarkup([[InlineKeyboardButton("I am ready!", callback_data=f"ready_{chat_id}")]])
     await update.message.reply_text(f"🎲 Get ready for the quiz '{qd['title']}'\n\n🖋️ {len(qd['questions'])} question{'s' if len(qd['questions'])!=1 else ''}\n⏱️ {qd.get('time',10)} seconds per question\n📰 Votes are visible to the quiz owner\n\n🏁 Press the button below when you are ready.\nSend /stop to stop it.", reply_markup=kb)
 
@@ -673,6 +766,7 @@ async def poll_answer(update, context):
             elapsed = time.time() - (quiz.get('current_start') or time.time())
             quiz['user_time'][user.id] = quiz['user_time'].get(user.id, 0) + elapsed
             quiz['names'][user.id] = ("@" + user.username) if user.username else (user.first_name or "Player")
+            quiz.setdefault('usernames', {})[user.id] = user.username or ""
             counted = quiz.setdefault('counted_users', set())
             if user.id not in counted:
                 quiz.setdefault('answered_counts', {})[user.id] = quiz.setdefault('answered_counts', {}).get(user.id, 0) + 1
@@ -697,11 +791,23 @@ async def finish(chat_id, context):
         for uid, questions_answered in quiz.get('answered_counts', {}).items():
             key = str(uid)
             record = users.setdefault(key, {"id": uid, "name": names.get(uid, "Student"), "username": ""})
+            # Keep full display name and username for the global leaderboard.
+            record["name"] = record.get("name") or names.get(uid, "Student")
+            record["username"] = quiz.get("usernames", {}).get(uid, record.get("username", ""))
             stats = record.setdefault("stats", {"quizzes_played": 0, "questions_answered": 0, "correct_answers": 0, "history": []})
             correct = int(scores.get(uid, 0))
             stats["quizzes_played"] = int(stats.get("quizzes_played", 0)) + 1
             stats["questions_answered"] = int(stats.get("questions_answered", 0)) + int(questions_answered)
             stats["correct_answers"] = int(stats.get("correct_answers", 0)) + correct
+            # Weekly and monthly totals are saved separately for period rankings.
+            week_key, month_key = leaderboard_period_keys()
+            period_store = record.setdefault("leaderboard_periods", {"weekly": {}, "monthly": {}})
+            for bucket, period_key in (("weekly", week_key), ("monthly", month_key)):
+                period = period_store.setdefault(bucket, {}).setdefault(
+                    period_key, {"quizzes_played": 0, "questions_answered": 0, "correct_answers": 0})
+                period["quizzes_played"] = int(period.get("quizzes_played", 0)) + 1
+                period["questions_answered"] = int(period.get("questions_answered", 0)) + int(questions_answered)
+                period["correct_answers"] = int(period.get("correct_answers", 0)) + correct
             history = stats.setdefault("history", [])
             history.append({"title": quiz.get("title", "Quiz"), "answered": int(questions_answered), "correct": correct,
                             "date": time.strftime("%Y-%m-%d", time.gmtime())})
@@ -756,6 +862,8 @@ def main():
     app.add_handler(CommandHandler("myid", myid))
     app.add_handler(CommandHandler("users", users_cmd))
     app.add_handler(CommandHandler("dashboard", dashboard))
+    app.add_handler(CommandHandler("leaderboard", leaderboard))
+    app.add_handler(CallbackQueryHandler(leaderboard_callback, pattern=r"^lb_(all|month|week)$"))
     app.add_handler(CommandHandler("newquiz", newquiz))
     app.add_handler(CommandHandler("done", done))
     app.add_handler(CommandHandler("myquizzes", myquizzes))
