@@ -6,9 +6,9 @@
     "last_seen": "2027-01-02 16:50:23 UTC",
     "first_seen": "2026-12-30 14:25:19 UTC",
     "stats": {
-      "quizzes_played": 5,
-      "questions_answered": 135,
-      "correct_answers": 108,
+      "quizzes_played": 6,
+      "questions_answered": 166,
+      "correct_answers": 138,
       "history": [
         {
           "title": "☘️☘️⚡Lusent Biology chapter 8. पादप आनुवंशिकी (Plant Genetics)⚡☘️⚡",
@@ -39,22 +39,28 @@
           "answered": 32,
           "correct": 26,
           "date": "2027-01-02"
+        },
+        {
+          "title": "NCERT book 12th physics chapter name :-: स्थिर वैद्युत विभव तथा धारिता (Electros",
+          "answered": 31,
+          "correct": 30,
+          "date": "2027-01-02"
         }
       ]
     },
     "leaderboard_periods": {
       "weekly": {
         "2026-W53": {
-          "quizzes_played": 1,
-          "questions_answered": 32,
-          "correct_answers": 26
+          "quizzes_played": 2,
+          "questions_answered": 63,
+          "correct_answers": 56
         }
       },
       "monthly": {
         "2027-01": {
-          "quizzes_played": 1,
-          "questions_answered": 32,
-          "correct_answers": 26
+          "quizzes_played": 2,
+          "questions_answered": 63,
+          "correct_answers": 56
         }
       }
     }
@@ -104,9 +110,9 @@
     "name": "Susmita",
     "username": "Susmitaraj10",
     "stats": {
-      "quizzes_played": 2,
-      "questions_answered": 23,
-      "correct_answers": 15,
+      "quizzes_played": 3,
+      "questions_answered": 37,
+      "correct_answers": 23,
       "history": [
         {
           "title": "☘️☘️⚡Lusent Biology chapter 8. पादप आनुवंशिकी (Plant Genetics)⚡☘️⚡",
@@ -119,6 +125,12 @@
           "answered": 17,
           "correct": 14,
           "date": "2027-01-02"
+        },
+        {
+          "title": "NCERT book 12th physics chapter name :-: स्थिर वैद्युत विभव तथा धारिता (Electros",
+          "answered": 14,
+          "correct": 8,
+          "date": "2027-01-02"
         }
       ]
     },
@@ -127,16 +139,16 @@
     "leaderboard_periods": {
       "weekly": {
         "2026-W53": {
-          "quizzes_played": 1,
-          "questions_answered": 17,
-          "correct_answers": 14
+          "quizzes_played": 2,
+          "questions_answered": 31,
+          "correct_answers": 22
         }
       },
       "monthly": {
         "2027-01": {
-          "quizzes_played": 1,
-          "questions_answered": 17,
-          "correct_answers": 14
+          "quizzes_played": 2,
+          "questions_answered": 31,
+          "correct_answers": 22
         }
       }
     }
