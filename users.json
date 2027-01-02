@@ -79,8 +79,8 @@
   },
   "7402456806": {
     "id": 7402456806,
-    "name": "@Susmitaraj10",
-    "username": "",
+    "name": "Susmita",
+    "username": "Susmitaraj10",
     "stats": {
       "quizzes_played": 1,
       "questions_answered": 6,
@@ -93,7 +93,9 @@
           "date": "2027-01-01"
         }
       ]
-    }
+    },
+    "last_seen": "2027-01-02 16:36:07 UTC",
+    "first_seen": "2027-01-02 16:36:07 UTC"
   },
   "1272137397": {
     "id": 1272137397,
